@@ -1,6 +1,6 @@
 import {
   action, analysisView, caseDetail, caseList, caseRef, connectionDetails, dialogView, empty, esc,
-  formActions, hubView, icon, linksView, overviewView, pages, ref, reportList, reportPicker,
+  formActions, hubView, icon, linksView, overviewCaption, overviewView, pages, ref, reportList, reportPicker,
   reportText, statusTabs, statuses, subject,
 } from "./views.js";
 
@@ -10,8 +10,11 @@ const title = document.querySelector("#screen-title");
 const topActions = document.querySelector("#screen-actions");
 const dialog = document.querySelector("#dialog");
 const toast = document.querySelector("#toast");
-const LIMIT = 6;
-const hub = { q: "", days: 14, view: "table", offset: 0, status: "", source: "", priority: "", duplicates: false, filters: false };
+const LIMIT = 8;
+const hub = {
+  q: "", days: 14, view: "table", offset: 0, status: "", source: "", priority: "",
+  duplicates: false, filters: false, metricsOpen: false,
+};
 const messages = {
   "Report not found.": "Không tìm thấy phản ánh hoặc mã tra cứu.",
   "This evidence request is no longer open.": "Yêu cầu này đã thay đổi. Tra cứu lại để tiếp tục.",
@@ -188,6 +191,7 @@ async function refreshChart() {
     overview = data;
     const holdingPeriod = document.activeElement?.id === "period";
     document.querySelector("#overview").innerHTML = overviewView(data, hub.days);
+    document.querySelector("#metrics-caption").textContent = overviewCaption(data, hub.days);
     document.querySelector("#status-tabs").innerHTML = statusTabs(data, hub.status);
     if (holdingPeriod) document.querySelector("#period").focus({ preventScroll: true });
   } catch (error) {
@@ -530,5 +534,8 @@ document.querySelector(".skip-link").addEventListener("click", (event) => {
   document.querySelector("#workspace-content").focus();
 });
 dialog.addEventListener("close", () => { if (!dialog.open) revokeImage(); });
+screen.addEventListener("toggle", (event) => {
+  if (event.target.id === "metrics-panel") hub.metricsOpen = event.target.open;
+}, true);
 window.addEventListener("hashchange", () => renderPage());
 renderPage();

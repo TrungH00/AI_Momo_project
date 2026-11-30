@@ -132,8 +132,16 @@ function trendChart(points) {
   </svg>`;
 }
 
+function periodTotal(data) {
+  return Object.values(data.sources).reduce((sum, count) => sum + count, 0);
+}
+
+export function overviewCaption(data, days) {
+  return `${numbers.format(periodTotal(data))} phản ánh · ${days} ngày`;
+}
+
 export function overviewView(data, days) {
-  const total = Object.values(data.sources).reduce((sum, count) => sum + count, 0);
+  const total = periodTotal(data);
   let angle = 0;
   const slices = Object.entries(sources).map(([key, [, color]]) => {
     const start = angle;
@@ -142,10 +150,10 @@ export function overviewView(data, days) {
   });
   const period = `<select class="select" id="period" aria-label="Khoảng thời gian">${[7, 14, 30]
     .map((n) => `<option value="${n}" ${n === days ? "selected" : ""}>${n} ngày gần đây</option>`).join("")}</select>`;
-  return `<section class="panel">
+  return `<section>
     ${panelHead("Xu hướng tiếp nhận", "chart", period)}
     <div class="chart">${trendChart(data.trend)}</div>
-    </section><section class="panel">
+    </section><section>
     ${panelHead("Nguồn phản ánh", "pie")}
     <div class="source-summary">
       <div class="ring" style="background:${total ? `conic-gradient(${slices.join(",")})` : "#edf1e9"}">
@@ -166,19 +174,23 @@ export function statusTabs(data, active) {
 }
 
 function reportTable(items) {
-  return `<div class="table-scroll"><table class="table"><thead><tr>
-    <th scope="col">Phản ánh</th><th scope="col" class="optional-cell">Nguồn</th>
-    <th scope="col" class="optional-cell">Tiếp nhận</th><th scope="col">Ưu tiên</th><th scope="col">Trạng thái</th>
-    <th scope="col"><span class="micro">Thao tác</span></th></tr></thead><tbody>
-    ${items.map((report) => `<tr>
-    <td><a href="#analysis/${esc(report.id)}" class="subject list-entry">${esc(subject(report))}</a>
-      <div class="report-meta"><span>${esc(ref(report))}</span>
-      ${report.attachments.length ? `${icon("paperclip")}${report.attachments.length}` : ""}
-      ${report.possible_duplicate ? '<span>· Có thể trùng</span>' : ""}</div></td>
-    <td class="nowrap optional-cell">${esc(sourceLabel(report.source))}</td>
-    <td class="nowrap optional-cell numbers">${esc(date(report.created_at))}</td>
-    <td>${badge(report.priority, priorities)}</td><td>${badge(report.status)}</td>
-    <td>${link("Phân tích", `#analysis/${report.id}`, "", "small")}</td></tr>`).join("")}
+  return `<div class="table-scroll"><table class="table queue-table" aria-label="Phản ánh trong hàng chờ">
+    <colgroup><col><col class="queue-origin"><col class="queue-priority"><col class="queue-state"><col class="queue-action"></colgroup>
+    <thead><tr><th scope="col">Phản ánh</th><th scope="col" class="record-origin">Tiếp nhận</th>
+    <th scope="col">Ưu tiên</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead><tbody>
+    ${items.map((report) => {
+      const [status, tone] = statuses[report.status];
+      return `<tr>
+        <td><a href="#analysis/${esc(report.id)}" class="subject list-entry">${esc(subject(report))}</a>
+          <div class="report-meta"><span>${esc(ref(report))}</span>
+          ${report.attachments.length ? `${icon("paperclip")}${report.attachments.length}` : ""}
+          ${report.possible_duplicate ? '<span>· Có thể trùng</span>' : ""}</div></td>
+        <td class="record-origin"><span>${esc(sourceLabel(report.source))}</span>
+          <time class="record-date numbers" datetime="${esc(report.created_at)}">${esc(date(report.created_at))}</time></td>
+        <td>${badge(report.priority, priorities)}</td>
+        <td><span class="queue-status ${tone}">${status}</span></td>
+        <td>${link("Phân tích", `#analysis/${report.id}`, "", "small queue-open")}</td></tr>`;
+    }).join("")}
     </tbody></table></div>`;
 }
 
@@ -206,22 +218,21 @@ export function reportList(data, view) {
 }
 
 export function hubView(overview, listing, state) {
-  return `<div class="overview" id="overview">${overviewView(overview, state.days)}</div>
-    <section class="panel inbox-panel">
-      ${panelHead("Hàng chờ phản ánh", "inbox", `<div class="tool-group">
-        ${iconAction("Cập nhật", "refresh", "refresh")}
-        <div class="view-toggle" aria-label="Kiểu xem">
-          ${iconAction("Dạng bảng", "table", "list", `aria-pressed="${state.view === "table"}"`)}
-          ${iconAction("Dạng thẻ", "cards", "grid", `aria-pressed="${state.view === "cards"}"`)}
-        </div></div>`)}
-      <div class="inbox-tools">
-        <div class="tabs" id="status-tabs" aria-label="Trạng thái phản ánh">${statusTabs(overview, state.status)}</div>
-        <div class="tool-group tools">
+  return `<section class="panel inbox-panel">
+      <div class="panel-head queue-head">
+        <h2>${icon("inbox")}Hàng chờ phản ánh</h2>
+        <div class="tool-group queue-controls" role="group" aria-label="Công cụ hàng chờ">
           <label class="search">${icon("search")}<input id="report-search" type="search" maxlength="160" value="${esc(state.q)}"
-            placeholder="Tìm theo mã, nội dung" aria-label="Tìm phản ánh"></label>
+            placeholder="Tìm phản ánh" aria-label="Tìm phản ánh"></label>
           ${iconAction("Bộ lọc", "filters", "filter", `aria-controls="filters" aria-expanded="${state.filters}"`)}
+          ${iconAction("Cập nhật", "refresh", "refresh")}
+          <div class="view-toggle" role="group" aria-label="Kiểu xem">
+            ${iconAction("Dạng bảng", "table", "list", `aria-pressed="${state.view === "table"}"`)}
+            ${iconAction("Dạng thẻ", "cards", "grid", `aria-pressed="${state.view === "cards"}"`)}
+          </div>
         </div>
       </div>
+      <div class="tabs queue-tabs" id="status-tabs" role="group" aria-label="Trạng thái phản ánh">${statusTabs(overview, state.status)}</div>
       <div id="filters" class="filter-row" ${state.filters ? "" : "hidden"}>
         <label>Nguồn <select class="select" id="source-filter">
           <option value="">Tất cả</option>${Object.entries(sources).map(([value, [label]]) =>
@@ -235,7 +246,13 @@ export function hubView(overview, listing, state) {
         ${action("Bỏ lọc", "clear-filters", "", "small ghost")}
       </div>
       <div id="report-list" aria-busy="false">${reportList(listing, state.view)}</div>
-    </section>`;
+    </section>
+    <details class="panel metrics-panel" id="metrics-panel" ${state.metricsOpen ? "open" : ""}>
+      <summary><span class="metrics-label">${icon("chart")}Thống kê tiếp nhận</span>
+        <span class="metrics-end"><span id="metrics-caption" class="muted numbers">${overviewCaption(overview, state.days)}</span>
+          ${icon("right")}</span></summary>
+      <div class="overview" id="overview">${overviewView(overview, state.days)}</div>
+    </details>`;
 }
 
 function reportContext(report, extra) {
