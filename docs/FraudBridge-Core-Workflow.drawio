@@ -11,9 +11,6 @@
         <mxCell id="main-subtitle" value="Lưu đồ tiếp nhận phản ánh và xử lý hồ sơ" parent="1" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=23;fontStyle=0;">
           <mxGeometry x="48" y="90" width="1000" height="36" as="geometry" />
         </mxCell>
-        <mxCell id="scope" value="CORE BACKEND &amp; DATA · NGƯỜI 1" parent="1" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=right;fontFamily=Segoe UI;fontColor=#971052;fontSize=15;fontStyle=1;">
-          <mxGeometry x="1056" y="52" width="496" height="32" as="geometry" />
-        </mxCell>
         <mxCell id="lane-0" value="" parent="1" vertex="1" style="rounded=0;arcSize=12;html=0;fillColor=#FBF3F8;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
           <mxGeometry x="48" y="144" width="344" height="608" as="geometry" />
         </mxCell>

@@ -1,31 +1,29 @@
-# FraudBridge · Core Backend & Data
+# FraudBridge AI
 
 ## Tóm tắt
 
-FraudBridge gom phản ánh nghi gian lận từ nhiều kênh để đội ngũ MoMo xử lý trong một hàng chờ. Khách gửi phản ánh, đính kèm ảnh nếu có, nhận mã tra cứu và bổ sung bằng chứng khi được yêu cầu.
+Nhóm mình xây FraudBridge để gom phản ánh nghi gian lận từ nhiều kênh vào một hàng chờ. Khách gửi lời kể và có thể đính kèm thông tin giao dịch, ảnh bằng chứng. Mã tra cứu giúp khách biết phản ánh đang ở bước nào và gửi thêm ảnh khi MoMo yêu cầu.
 
-Phần **Người 1 – Core Backend & Data** phụ trách dữ liệu và luồng xử lý từ tiếp nhận đến chốt hồ sơ. Hệ thống xếp ưu tiên và gợi ý các phản ánh đáng xem cùng. Nhân viên MoMo kiểm tra bằng chứng, gom hồ sơ, ghi kết luận và xuất Excel.
+Trong hàng chờ, hệ thống đánh dấu các báo cáo có thể trùng và xếp ưu tiên theo độ cấp bách, số tiền và dấu hiệu khớp danh sách theo dõi. FraudBridge đối chiếu số điện thoại, số tài khoản và đường dẫn giữa các phản ánh. Chẳng hạn, hai lời kể độc lập cùng ghi lại số của một người gọi đáng ngờ có thể được gợi ý xem cùng, kèm đoạn trích hoặc ảnh từ cả hai phía.
+
+Nhân viên MoMo mở lại bằng chứng, gom các phản ánh liên quan thành hồ sơ và ghi kết luận. Khách có thể tra cứu trạng thái mới. Đội ngũ xem lại được ai đã xử lý và xuất hồ sơ ra Excel để bàn giao.
 
 ## Thực thể và thuộc tính
 
-| Thực thể | Thuộc tính nghiệp vụ |
+| Thực thể | Thông tin lưu |
 | --- | --- |
-| **Phản ánh**<br>`reports` | Mã phản ánh, mã tra cứu, kênh tiếp nhận và tham chiếu nguồn.<br>Nội dung, mã giao dịch, số tiền, ảnh đính kèm và yêu cầu bổ sung ảnh.<br>Đánh dấu cấp bách, trạng thái, thời điểm tiếp nhận và cập nhật, hồ sơ được gắn. |
-| **Định danh từ bằng chứng**<br>`entities` | Mã bản ghi, phản ánh nguồn, loại định danh (số điện thoại, số tài khoản hoặc URL), giá trị gốc và giá trị chuẩn hóa.<br>Vai trò, mã ngân hàng nếu có, đoạn trích và vị trí trong lời kể hoặc ảnh nguồn, trạng thái xác minh. |
-| **Liên kết giữa phản ánh**<br>`report_links` | Mã liên kết, hai phản ánh, loại liên kết, lý do và thời điểm tạo.<br>Định danh làm căn cứ ở hai phía cho liên kết chính xác, hoặc điểm tương đồng cho gợi ý chưa xác minh. |
-| **Hồ sơ xử lý**<br>`cases` | Mã hồ sơ, tên, trạng thái, kết luận, nội dung xử lý, thời điểm mở và chốt. |
-| **Danh sách theo dõi**<br>`blacklist` | Loại và giá trị chuẩn hóa của định danh, mã ngân hàng nếu có.<br>Hồ sơ xác nhận gian lận, định danh làm căn cứ và thời điểm thêm. |
-| **Nhật ký xử lý**<br>`audit_logs` | Mã nhật ký, thao tác, người thực hiện, thời điểm, chi tiết và phản ánh hoặc hồ sơ liên quan. |
+| **Phản ánh**<br>`reports` | Mã phản ánh, mã tra cứu, kênh gửi, lời kể, thông tin giao dịch, ảnh, yêu cầu bổ sung, độ cấp bách và trạng thái. |
+| **Định danh từ bằng chứng**<br>`entities` | Số điện thoại, tài khoản hoặc đường dẫn, vai trò, đoạn trích hoặc ảnh nguồn và tình trạng xác minh. |
+| **Liên kết phản ánh**<br>`report_links` | Hai phản ánh được nối với nhau, lý do và bằng chứng hai phía hoặc điểm tương đồng. |
+| **Hồ sơ xử lý**<br>`cases` | Mã hồ sơ, tên, trạng thái, kết luận, cách xử lý, thời điểm mở và chốt. |
+| **Danh sách theo dõi**<br>`blacklist` | Số điện thoại, tài khoản hoặc đường dẫn cần theo dõi, hồ sơ và bằng chứng làm căn cứ, thời điểm thêm. |
+| **Nhật ký xử lý**<br>`audit_logs` | Ai đã làm gì, khi nào, trên phản ánh hoặc hồ sơ nào. |
 
 Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy được về lời kể hoặc ảnh của phản ánh nguồn.
 
 ## Luồng xử lý
 
-1. **Tiếp nhận.** Phản ánh vào hàng chờ. Khách dùng mã tra cứu để theo dõi ba bước Đã nhận → Đang xử lý → Đã xử lý.
-2. **Rà soát.** Nhân viên MoMo xem mức ưu tiên 01–03, kiểm tra báo cáo có thể trùng và yêu cầu thêm ảnh khi cần.
-3. **Đối chiếu và chốt.** Hai phản ánh độc lập ghi cùng số người gọi có thể được gợi ý xem cùng. Nếu một phản ánh ghi đó là số tổng đài, vai trò được giữ riêng. Nhân viên kiểm tra bằng chứng trước khi ghi kết luận. Hệ thống lưu lịch sử và xuất hồ sơ ra Excel.
-
-[Lưu đồ PNG](docs/FraudBridge-Core-Workflow.png) · [Bản draw.io](docs/FraudBridge-Core-Workflow.drawio)
+![Lưu đồ FraudBridge từ tiếp nhận phản ánh, bổ sung ảnh và đối chiếu bằng chứng đến chốt hồ sơ](docs/FraudBridge-Core-Workflow.png)
 
 ## Chạy và tích hợp
 
