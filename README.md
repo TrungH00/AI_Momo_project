@@ -1,7 +1,5 @@
 # FraudBridge · Core Backend & Data
 
-Phần Người 1 tiếp nhận phản ánh, đối chiếu bằng chứng và hỗ trợ đội ngũ MoMo chốt hồ sơ.
-
 [Lưu đồ PNG](docs/FraudBridge-Core-Workflow.png) · [Bản draw.io](docs/FraudBridge-Core-Workflow.drawio)
 
 ## Chạy nhanh
