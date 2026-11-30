@@ -1,0 +1,242 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net">
+  <diagram id="fraudbridge-core-workflow" name="Core Backend Workflow">
+    <mxGraphModel grid="1" gridSize="8" page="1" pageScale="1" pageWidth="1600" pageHeight="900" background="#FCFAFC">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="main-title" value="FraudBridge AI" parent="1" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=46;fontStyle=1;">
+          <mxGeometry x="48" y="34" width="1000" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="main-subtitle" value="Lưu đồ tiếp nhận phản ánh và xử lý hồ sơ" parent="1" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=23;fontStyle=0;">
+          <mxGeometry x="48" y="90" width="1000" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="scope" value="CORE BACKEND &amp; DATA · NGƯỜI 1" parent="1" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=right;fontFamily=Segoe UI;fontColor=#971052;fontSize=15;fontStyle=1;">
+          <mxGeometry x="1056" y="52" width="496" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-0" value="" parent="1" vertex="1" style="rounded=0;arcSize=12;html=0;fillColor=#FBF3F8;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="48" y="144" width="344" height="608" as="geometry" />
+        </mxCell>
+        <mxCell id="header-0" value="" parent="1" vertex="1" style="rounded=0;arcSize=12;html=0;fillColor=#F7E4F0;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="48" y="144" width="344" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="heading-0" value="Khách hàng" parent="1" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=20;fontStyle=1;">
+          <mxGeometry x="76" y="150" width="288" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-1" value="" parent="1" vertex="1" style="rounded=0;arcSize=12;html=0;fillColor=#F3F5FA;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="392" y="144" width="704" height="608" as="geometry" />
+        </mxCell>
+        <mxCell id="header-1" value="" parent="1" vertex="1" style="rounded=0;arcSize=12;html=0;fillColor=#EAF0FA;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="392" y="144" width="704" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="heading-1" value="Core Backend" parent="1" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=20;fontStyle=1;">
+          <mxGeometry x="420" y="150" width="648" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-2" value="" parent="1" vertex="1" style="rounded=0;arcSize=12;html=0;fillColor=#F2F8F5;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="1096" y="144" width="456" height="608" as="geometry" />
+        </mxCell>
+        <mxCell id="header-2" value="" parent="1" vertex="1" style="rounded=0;arcSize=12;html=0;fillColor=#E6F1EC;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="1096" y="144" width="456" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="heading-2" value="Đội ngũ MoMo" parent="1" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=20;fontStyle=1;">
+          <mxGeometry x="1124" y="150" width="400" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="submission-intake" edge="1" source="submission" target="intake" parent="1" style="edgeStyle=segmentEdgeStyle;rounded=1;arcSize=12;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#6A5A75;exitX=1.000000;exitY=0.500000;entryX=0.000000;entryY=0.500000;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="import-intake" edge="1" source="import" target="intake" parent="1" style="edgeStyle=segmentEdgeStyle;rounded=1;arcSize=12;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#6A5A75;exitX=0.000000;exitY=0.500000;entryX=1.000000;entryY=0.500000;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="intake-tracking" edge="1" source="intake" target="tracking" parent="1" style="edgeStyle=segmentEdgeStyle;rounded=1;arcSize=12;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#6A5A75;exitX=0.110345;exitY=1.000000;entryX=0.500000;entryY=0.000000;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="520" y="332" />
+              <mxPoint x="220" y="332" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="intake-hub" edge="1" source="intake" target="hub" parent="1" style="edgeStyle=segmentEdgeStyle;rounded=1;arcSize=12;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#6A5A75;exitX=0.500000;exitY=1.000000;entryX=0.500000;entryY=0.000000;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="hub-matching" edge="1" source="hub" target="matching" parent="1" style="edgeStyle=segmentEdgeStyle;rounded=1;arcSize=12;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#6A5A75;exitX=0.500000;exitY=1.000000;entryX=0.500000;entryY=0.000000;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="matching-review" edge="1" source="matching" target="review" parent="1" style="edgeStyle=segmentEdgeStyle;rounded=1;arcSize=12;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#6A5A75;exitX=1.000000;exitY=0.500000;entryX=0.000000;entryY=0.500000;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="review-case" edge="1" source="review" target="case" parent="1" style="edgeStyle=segmentEdgeStyle;rounded=1;arcSize=12;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#6A5A75;exitX=0.500000;exitY=1.000000;entryX=0.500000;entryY=0.000000;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="review-supplement" edge="1" source="review" target="supplement" parent="1" style="edgeStyle=segmentEdgeStyle;rounded=1;arcSize=12;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#971052;exitX=0.116279;exitY=1.000000;entryX=0.500000;entryY=1.000000;exitPerimeter=0;entryPerimeter=0;dashed=1;dashPattern=6 4;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1192" y="616" />
+              <mxPoint x="220" y="616" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="supplement-hub" edge="1" source="supplement" target="hub" parent="1" style="edgeStyle=segmentEdgeStyle;rounded=1;arcSize=12;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#6A5A75;exitX=1.000000;exitY=0.500000;entryX=0.000000;entryY=0.690476;exitPerimeter=0;entryPerimeter=0;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="416" y="538" />
+              <mxPoint x="416" y="414" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="request-label" value="YÊU CẦU ẢNH" parent="1" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=center;fontFamily=Segoe UI;fontColor=#971052;fontSize=13;fontStyle=1;">
+          <mxGeometry x="640" y="583" width="132" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="submission" value="" parent="1" vertex="1" style="rounded=1;arcSize=12;html=0;fillColor=#FFFFFF;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="76" y="228" width="288" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="submission-title" value="Report Submission" parent="submission" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=20;fontStyle=1;">
+          <mxGeometry x="16" y="7" width="256" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="submission-text-0" value="Gửi phản ánh trong ứng dụng" parent="submission" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="36" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="submission-text-1" value="Nội dung, giao dịch và ảnh" parent="submission" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="54" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="tracking" value="" parent="1" vertex="1" style="rounded=1;arcSize=12;html=0;fillColor=#FFFFFF;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="76" y="356" width="288" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="tracking-title" value="Status Tracking" parent="tracking" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=20;fontStyle=1;">
+          <mxGeometry x="16" y="7" width="256" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="tracking-text-0" value="Tra cứu bằng mã của phản ánh" parent="tracking" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="36" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="tracking-text-1" value="Đã nhận → Đang xử lý → Đã xử lý" parent="tracking" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="54" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="supplement" value="" parent="1" vertex="1" style="rounded=1;arcSize=12;html=0;fillColor=#FFFFFF;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="76" y="496" width="288" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="supplement-title" value="Evidence Upload" parent="supplement" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=20;fontStyle=1;">
+          <mxGeometry x="16" y="7" width="256" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="supplement-text-0" value="Gửi ảnh theo yêu cầu đang mở" parent="supplement" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="36" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="supplement-text-1" value="Trạng thái vẫn là Đang xử lý" parent="supplement" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="54" width="256" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="intake" value="" parent="1" vertex="1" style="rounded=1;arcSize=12;html=0;fillColor=#FFFFFF;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="456" y="228" width="580" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="intake-title" value="Report Intake" parent="intake" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=20;fontStyle=1;">
+          <mxGeometry x="16" y="7" width="548" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="intake-text-0" value="Chuẩn hóa đầu vào, kiểm tra ảnh và lưu báo cáo" parent="intake" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="36" width="548" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="intake-text-1" value="Gửi mới → cấp mã. Gửi lại hợp lệ → trả mã cũ." parent="intake" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="54" width="548" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="hub" value="" parent="1" vertex="1" style="rounded=1;arcSize=12;html=0;fillColor=#FFFFFF;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="456" y="356" width="580" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="hub-title" value="Report Hub" parent="hub" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=20;fontStyle=1;">
+          <mxGeometry x="16" y="7" width="548" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="hub-text-0" value="Gắn cờ báo cáo có thể trùng và lọc Unified Inbox" parent="hub" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="36" width="548" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="hub-text-1" value="Ưu tiên 01–03 theo độ cấp bách, số tiền và Blacklist" parent="hub" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="54" width="548" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="matching" value="" parent="1" vertex="1" style="rounded=1;arcSize=12;html=0;fillColor=#FFFFFF;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="456" y="496" width="580" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="matching-title" value="Entity Matching" parent="matching" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=20;fontStyle=1;">
+          <mxGeometry x="16" y="7" width="548" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="matching-text-0" value="SQL khớp SĐT, STK hoặc URL cùng vai trò đối tượng" parent="matching" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="36" width="548" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="matching-text-1" value="Đồ thị trả đoạn nguồn hoặc ảnh của hai báo cáo" parent="matching" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="54" width="548" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="link-type" value="evidence_backed" parent="matching" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=right;fontFamily=Consolas;fontColor=#5C4961;fontSize=14;fontStyle=0;">
+          <mxGeometry x="400" y="8" width="164" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="import" value="" parent="1" vertex="1" style="rounded=1;arcSize=12;html=0;fillColor=#FFFFFF;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="1152" y="228" width="344" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="import-title" value="Multi-source Import" parent="import" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=20;fontStyle=1;">
+          <mxGeometry x="16" y="7" width="312" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="import-text-0" value="Nhập báo cáo từ Email, CS, Partner" parent="import" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="36" width="312" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="import-text-1" value="Gắn mã tham chiếu và nguồn gốc" parent="import" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="54" width="312" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="review" value="" parent="1" vertex="1" style="rounded=1;arcSize=12;html=0;fillColor=#FFFFFF;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="1152" y="496" width="344" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="review-title" value="Evidence Review" parent="review" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=20;fontStyle=1;">
+          <mxGeometry x="16" y="7" width="312" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="review-text-0" value="Mở bằng chứng hai phía để rà soát" parent="review" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="36" width="312" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="review-text-1" value="Yêu cầu bổ sung ảnh khi cần" parent="review" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="54" width="312" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="case" value="" parent="1" vertex="1" style="rounded=1;arcSize=12;html=0;fillColor=#FFFFFF;strokeColor=#BE6D98;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="1152" y="636" width="344" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="case-title" value="Case Resolution &amp; Export" parent="case" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#971052;fontSize=20;fontStyle=1;">
+          <mxGeometry x="16" y="7" width="312" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="case-text-0" value="Gom nhóm và chốt hồ sơ" parent="case" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="36" width="312" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="case-text-1" value="Xác nhận gian lận → chọn mục Blacklist" parent="case" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="54" width="312" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="case-text-2" value="Cập nhật Đã xử lý, ghi lịch sử, xuất Excel" parent="case" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=15;fontStyle=0;">
+          <mxGeometry x="16" y="72" width="312" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="storage" value="" parent="1" vertex="1" style="rounded=1;arcSize=12;html=0;fillColor=#F5F0F6;strokeColor=#DCD1DF;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="48" y="776" width="1504" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="storage-divider" value="" parent="storage" vertex="1" style="rounded=0;arcSize=12;html=0;fillColor=#DCD1DF;strokeColor=none;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="400" y="18" width="1" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="ai-divider" value="" parent="storage" vertex="1" style="rounded=0;arcSize=12;html=0;fillColor=#DCD1DF;strokeColor=none;strokeWidth=1;recursiveResize=0;">
+          <mxGeometry x="960" y="18" width="1" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="storage-sql-title" value="SQLite" parent="storage" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=18;fontStyle=1;">
+          <mxGeometry x="28" y="12" width="350" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="storage-sql-text-0" value="reports · entities · report_links" parent="storage" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Consolas;fontColor=#5C4961;fontSize=14;fontStyle=0;">
+          <mxGeometry x="28" y="38" width="350" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="storage-sql-text-1" value="cases · blacklist · audit_logs" parent="storage" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Consolas;fontColor=#5C4961;fontSize=14;fontStyle=0;">
+          <mxGeometry x="28" y="56" width="350" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="storage-files-title" value="Evidence Storage" parent="storage" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=18;fontStyle=1;">
+          <mxGeometry x="432" y="12" width="500" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="storage-files-text-0" value="Lưu ảnh cục bộ hoặc trong bucket S3 riêng tư" parent="storage" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=14;fontStyle=0;">
+          <mxGeometry x="432" y="38" width="500" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="storage-files-text-1" value="Danh mục ảnh liên kết với báo cáo theo ID" parent="storage" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=14;fontStyle=0;">
+          <mxGeometry x="432" y="56" width="500" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="storage-ai-title" value="AI Handoff" parent="storage" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#29182D;fontSize=18;fontStyle=1;">
+          <mxGeometry x="992" y="12" width="464" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="storage-ai-text-0" value="Người 2 chuyển kết quả trích xuất vào CSDL" parent="storage" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=14;fontStyle=0;">
+          <mxGeometry x="992" y="38" width="464" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="storage-ai-text-1" value="Gợi ý tương đồng chờ xác minh" parent="storage" vertex="1" style="text;html=0;whiteSpace=wrap;spacing=0;verticalAlign=middle;fillColor=none;strokeColor=none;align=left;fontFamily=Segoe UI;fontColor=#5C4961;fontSize=14;fontStyle=0;">
+          <mxGeometry x="992" y="56" width="464" height="20" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

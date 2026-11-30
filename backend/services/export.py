@@ -50,7 +50,7 @@ def export_case(connection: sqlite3.Connection, case_id: str, high_amount: int) 
         "start_offset", "end_offset", "verified",
     ), entities)
     links = connection.execute(
-        """SELECT l.* FROM report_links l
+        """SELECT l.* FROM visible_report_links l
            JOIN reports a ON a.id = left_report_id JOIN reports b ON b.id = right_report_id
            WHERE a.case_id = ? AND b.case_id = ? ORDER BY link_type, l.id""",
         (case_id, case_id),

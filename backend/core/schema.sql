@@ -102,6 +102,7 @@ CREATE INDEX IF NOT EXISTS reports_inbox_idx ON reports(status, source, created_
 CREATE INDEX IF NOT EXISTS reports_case_idx ON reports(case_id);
 CREATE INDEX IF NOT EXISTS reports_duplicates_idx ON reports(duplicate_digest);
 CREATE INDEX IF NOT EXISTS reports_origin_idx ON reports(origin_ref);
+CREATE INDEX IF NOT EXISTS reports_transaction_idx ON reports(transaction_ref);
 CREATE INDEX IF NOT EXISTS entities_match_idx ON entities(kind, normalized_value, issuer, role, verified);
 CREATE INDEX IF NOT EXISTS entities_report_idx ON entities(report_id);
 CREATE UNIQUE INDEX IF NOT EXISTS report_links_exact_idx
@@ -113,5 +114,25 @@ CREATE INDEX IF NOT EXISTS report_links_right_idx ON report_links(right_report_i
 CREATE INDEX IF NOT EXISTS audit_case_idx ON audit_logs(case_id);
 CREATE INDEX IF NOT EXISTS audit_report_idx ON audit_logs(report_id);
 
-PRAGMA user_version = 1;
+CREATE VIEW IF NOT EXISTS report_duplicate_pairs AS
+SELECT r.id AS left_report_id, d.id AS right_report_id
+FROM reports r JOIN reports d ON r.id < d.id AND (
+    r.origin_ref = d.origin_ref
+    OR r.transaction_ref = d.transaction_ref
+    OR r.duplicate_digest = d.duplicate_digest
+    OR EXISTS (
+        SELECT 1 FROM json_each(r.attachments) a
+        JOIN json_each(d.attachments) b
+            ON json_extract(a.value, '$.sha256') = json_extract(b.value, '$.sha256')
+    )
+);
+
+CREATE VIEW IF NOT EXISTS visible_report_links AS
+SELECT l.* FROM report_links l
+WHERE NOT EXISTS (
+    SELECT 1 FROM report_duplicate_pairs p
+    WHERE p.left_report_id = l.left_report_id AND p.right_report_id = l.right_report_id
+);
+
+PRAGMA user_version = 2;
 COMMIT;

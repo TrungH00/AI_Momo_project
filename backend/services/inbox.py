@@ -9,25 +9,21 @@ from backend.models.records import entity_view, record_id, report_view
 
 RISK_QUERY = """
 WITH scored AS (
-    SELECT r.*,
-        45 * r.urgent
-        + CASE WHEN r.amount_vnd >= :high_amount THEN 30 ELSE 0 END
-        + CASE WHEN EXISTS (
+    SELECT r.*, 45 * r.urgent AS urgency_points,
+        CASE WHEN r.amount_vnd >= :high_amount THEN 30 ELSE 0 END AS amount_points,
+        CASE WHEN EXISTS (
             SELECT 1 FROM entities e JOIN blacklist b USING (kind, normalized_value, issuer)
             WHERE e.report_id = r.id AND e.verified = 1 AND e.role = 'suspect' AND b.case_id IS NOT r.case_id
-        ) THEN 25 ELSE 0 END AS risk_score,
+        ) THEN 25 ELSE 0 END AS blacklist_points,
         EXISTS (
-            SELECT 1 FROM reports d WHERE d.id <> r.id AND (
-                d.origin_ref = r.origin_ref OR (
-                    d.duplicate_digest = r.duplicate_digest
-                    AND (r.transaction_ref IS NOT NULL OR json_array_length(r.attachments) > 0)
-                )
-            )
+            SELECT 1 FROM report_duplicate_pairs p WHERE p.left_report_id = r.id OR p.right_report_id = r.id
         ) AS possible_duplicate
     FROM reports r
+), totals AS (
+    SELECT scored.*, urgency_points + amount_points + blacklist_points AS risk_score FROM scored
 ), ranked AS (
-    SELECT scored.*, CASE WHEN risk_score >= 45 THEN '01' WHEN risk_score >= 25 THEN '02' ELSE '03' END AS priority
-    FROM scored
+    SELECT totals.*, CASE WHEN risk_score >= 45 THEN '01' WHEN risk_score >= 25 THEN '02' ELSE '03' END AS priority
+    FROM totals
 )
 """
 
@@ -68,6 +64,11 @@ def inbox(
     for row in records:
         item = report_view(row)
         item["possible_duplicate"] = bool(row["possible_duplicate"])
+        item["risk_factors"] = {
+            "urgency": item.pop("urgency_points"),
+            "high_amount": item.pop("amount_points"),
+            "prior_blacklist": item.pop("blacklist_points"),
+        }
         items.append(item)
     return items, total
 
@@ -76,15 +77,12 @@ def report_detail(connection: sqlite3.Connection, report_id: str, high_amount: i
     items, _ = inbox(connection, high_amount, report_id=report_id, limit=1)
     if not items:
         raise HTTPException(404, detail="Report not found.")
-    row = get_report(connection, report_id)
     duplicates = connection.execute(
-        """SELECT id FROM reports WHERE id <> :id AND (
-                origin_ref = :origin_ref OR (duplicate_digest = :digest AND :has_evidence)
-            ) ORDER BY created_at, id LIMIT 100""",
-        {
-            "id": report_id, "origin_ref": row["origin_ref"], "digest": row["duplicate_digest"],
-            "has_evidence": bool(row["transaction_ref"]) or row["attachments"] != "[]",
-        },
+        """SELECT d.id FROM report_duplicate_pairs p
+           JOIN reports d ON d.id = CASE WHEN p.left_report_id = :id THEN p.right_report_id ELSE p.left_report_id END
+           WHERE p.left_report_id = :id OR p.right_report_id = :id
+           ORDER BY d.created_at, d.id LIMIT 100""",
+        {"id": report_id},
     )
     return {
         **items[0],

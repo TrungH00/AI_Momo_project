@@ -5,6 +5,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+SCHEMA_VERSION = 2
+
 
 def utc_now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
@@ -27,9 +29,9 @@ class Database:
         with self.session() as connection:
             connection.execute("PRAGMA journal_mode = WAL")
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version > 1:
+            if version > SCHEMA_VERSION:
                 raise RuntimeError(f"Unsupported database schema version: {version}")
-            if version == 0:
+            if version < SCHEMA_VERSION:
                 ddl = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
                 connection.executescript(ddl)
 

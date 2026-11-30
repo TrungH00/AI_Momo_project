@@ -6,10 +6,11 @@ from fastapi.responses import StreamingResponse
 from backend.core.dependencies import Staff
 from backend.core.storage import read_images, stream_evidence
 from backend.models.records import attachments
-from backend.routers.customer import AmountVnd, ReportText, RequestKey, Submitted, TransactionRef, report_form
+from backend.routers.customer import AmountVnd, ReportText, RequestKey, TransactionRef, report_form
 from backend.schemas.core import (
     EntitiesInput, Identifier, Priority, Reference, ReportStatus, RequestEvidence, Source, TriageInput,
 )
+from backend.schemas.responses import EntityList, EntityView, RelationshipGraph, ReportDetail, ReportPage, Submitted
 from backend.services import inbox, matching
 from backend.services.intake import idempotency_key, submit
 
@@ -36,7 +37,7 @@ def import_report(
     return item
 
 
-@router.get("/reports")
+@router.get("/reports", response_model=ReportPage)
 def list_reports(
     request: Request, actor: Staff, source: Source | None = None, status: ReportStatus | None = None,
     priority: Priority | None = None, duplicates_only: bool = False,
@@ -52,14 +53,14 @@ def list_reports(
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
-@router.get("/reports/{report_id}")
+@router.get("/reports/{report_id}", response_model=ReportDetail)
 def report_detail(request: Request, report_id: Identifier, actor: Staff):
     state = request.app.state
     with state.database.session(snapshot=True) as connection:
         return inbox.report_detail(connection, report_id, state.settings.high_amount_vnd)
 
 
-@router.patch("/reports/{report_id}/triage")
+@router.patch("/reports/{report_id}/triage", response_model=ReportDetail)
 def triage(request: Request, report_id: Identifier, payload: TriageInput, actor: Staff):
     state = request.app.state
     with state.database.session(write=True) as connection:
@@ -67,7 +68,7 @@ def triage(request: Request, report_id: Identifier, payload: TriageInput, actor:
         return inbox.report_detail(connection, report_id, state.settings.high_amount_vnd)
 
 
-@router.post("/reports/{report_id}/request-evidence")
+@router.post("/reports/{report_id}/request-evidence", response_model=ReportDetail)
 def request_evidence(request: Request, report_id: Identifier, payload: RequestEvidence, actor: Staff):
     state = request.app.state
     with state.database.session(write=True) as connection:
@@ -75,7 +76,13 @@ def request_evidence(request: Request, report_id: Identifier, payload: RequestEv
         return inbox.report_detail(connection, report_id, state.settings.high_amount_vnd)
 
 
-@router.get("/reports/{report_id}/evidence/{attachment_id}", response_class=StreamingResponse)
+@router.get(
+    "/reports/{report_id}/evidence/{attachment_id}", response_class=StreamingResponse,
+    responses={200: {"content": {
+        media_type: {"schema": {"type": "string", "format": "binary"}}
+        for media_type in ("image/jpeg", "image/png", "image/webp")
+    }}},
+)
 def image(request: Request, report_id: Identifier, attachment_id: Identifier, actor: Staff):
     state = request.app.state
     with state.database.session() as connection:
@@ -89,19 +96,19 @@ def image(request: Request, report_id: Identifier, attachment_id: Identifier, ac
     )
 
 
-@router.put("/reports/{report_id}/entities")
+@router.put("/reports/{report_id}/entities", response_model=EntityList)
 def replace_entities(request: Request, report_id: Identifier, payload: EntitiesInput, actor: Staff):
     with request.app.state.database.session(write=True) as connection:
         return {"items": matching.replace_entities(connection, report_id, payload.entities, actor)}
 
 
-@router.post("/reports/{report_id}/entities/{entity_id}/verify-image")
+@router.post("/reports/{report_id}/entities/{entity_id}/verify-image", response_model=EntityView)
 def verify_image(request: Request, report_id: Identifier, entity_id: Identifier, actor: Staff):
     with request.app.state.database.session(write=True) as connection:
         return matching.verify_image(connection, report_id, entity_id, actor)
 
 
-@router.get("/reports/{report_id}/graph")
+@router.get("/reports/{report_id}/graph", response_model=RelationshipGraph)
 def relationship_graph(request: Request, report_id: Identifier, actor: Staff):
     with request.app.state.database.session(snapshot=True) as connection:
         return matching.graph(connection, report_id)

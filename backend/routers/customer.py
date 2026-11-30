@@ -1,11 +1,12 @@
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, Request, Response, UploadFile
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from backend.core.storage import read_images
 from backend.models.records import customer_view
-from backend.schemas.core import Identifier, LookupInput, Reference, ReportInput, ReportStatus
+from backend.schemas.core import Identifier, LookupInput, Reference, ReportInput
+from backend.schemas.responses import Submitted, Tracking
 from backend.services.intake import idempotency_key, lookup, submit, supplement
 
 
@@ -14,19 +15,6 @@ ReportText = Annotated[str, Form(min_length=1, max_length=12_000)]
 TransactionRef = Annotated[Reference | None, Form()]
 AmountVnd = Annotated[int | None, Form(ge=0, le=10**15)]
 RequestKey = Annotated[str | None, Header(alias="Idempotency-Key")]
-
-
-class Tracking(BaseModel):
-    lookup_code: str
-    status: ReportStatus
-    step: int
-    evidence_request: str | None
-    evidence_request_id: str | None
-    updated_at: str
-
-
-class Submitted(Tracking):
-    id: Identifier
 
 
 def report_form(description: str, transaction_ref: str | None, amount_vnd: int | None) -> ReportInput:

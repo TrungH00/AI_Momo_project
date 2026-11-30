@@ -41,6 +41,8 @@ def read_images(files: list[UploadFile]) -> list[ImageUpload]:
                     raise HTTPException(413, detail="Image exceeds 25 megapixels.")
                 media_type = IMAGE_TYPES[image.format]
                 image.verify()
+            with Image.open(io.BytesIO(content), formats=tuple(IMAGE_TYPES)) as image:
+                image.load()
         except Image.DecompressionBombError as exc:
             raise HTTPException(413, detail="Image exceeds 25 megapixels.") from exc
         except (OSError, SyntaxError, ValueError) as exc:

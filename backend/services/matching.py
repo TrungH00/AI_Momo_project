@@ -1,7 +1,9 @@
 import re
 import sqlite3
+from ipaddress import ip_address
 from urllib.parse import urlsplit, urlunsplit
 
+import idna
 from fastapi import HTTPException
 
 from backend.core.database import audit, utc_now
@@ -29,9 +31,10 @@ def normalize(item: EntityInput) -> tuple[str, str]:
         try:
             parts = urlsplit(value)
             if parts.scheme in {"http", "https"} and parts.hostname and parts.username is None:
-                host = parts.hostname.encode("idna").decode().lower().removesuffix(".")
-                if ":" in host:
-                    host = f"[{host}]"
+                if ":" in parts.hostname:
+                    host = f"[{ip_address(parts.hostname).compressed}]"
+                else:
+                    host = idna.encode(parts.hostname, uts46=True).decode("ascii").removesuffix(".")
                 port = parts.port
                 if port is not None and (parts.scheme, port) not in {("http", 80), ("https", 443)}:
                     host += f":{port}"
@@ -54,12 +57,13 @@ FROM entities e
 JOIN entities other
     ON other.kind = e.kind AND other.normalized_value = e.normalized_value AND other.issuer = e.issuer
     AND other.role = 'suspect' AND other.verified = 1 AND other.report_id <> e.report_id
-JOIN reports src ON src.id = e.report_id
-JOIN reports dst ON dst.id = other.report_id
 WHERE e.report_id = :report_id AND e.verified = 1 AND e.role = 'suspect'
     AND (e.kind <> 'bank_account' OR e.issuer <> '')
-    AND src.duplicate_digest <> dst.duplicate_digest
-    AND (src.origin_ref IS NULL OR dst.origin_ref IS NULL OR src.origin_ref <> dst.origin_ref)
+    AND NOT EXISTS (
+        SELECT 1 FROM report_duplicate_pairs p
+        WHERE p.left_report_id = min(e.report_id, other.report_id)
+          AND p.right_report_id = max(e.report_id, other.report_id)
+    )
 ON CONFLICT DO NOTHING
 """
 
@@ -141,10 +145,13 @@ def save_pattern_link(connection: sqlite3.Connection, pattern: PatternLink) -> s
     left, right = sorted((pattern.report_id, pattern.related_report_id))
     if left == right:
         raise HTTPException(422, detail="Pattern matching needs two different reports.")
-    report = get_report(connection, pattern.report_id, writable=True)
-    related = get_report(connection, pattern.related_report_id)
-    if (report["duplicate_digest"] == related["duplicate_digest"]
-            or (report["origin_ref"] is not None and report["origin_ref"] == related["origin_ref"])):
+    get_report(connection, pattern.report_id, writable=True)
+    get_report(connection, pattern.related_report_id)
+    duplicate = connection.execute(
+        "SELECT 1 FROM report_duplicate_pairs WHERE left_report_id = ? AND right_report_id = ?",
+        (left, right),
+    ).fetchone()
+    if duplicate:
         raise HTTPException(422, detail="Pattern matching needs distinct reports.")
     row = connection.execute(
         """INSERT INTO report_links(
@@ -165,7 +172,7 @@ def graph(connection: sqlite3.Connection, report_id: str) -> dict:
     links = []
     pairs = connection.execute(
         """SELECT l.*, a.source AS left_source, b.source AS right_source
-           FROM report_links l
+           FROM visible_report_links l
            JOIN reports a ON a.id = left_report_id JOIN reports b ON b.id = right_report_id
            WHERE left_report_id = ? OR right_report_id = ?
            ORDER BY link_type, l.id""",
@@ -175,9 +182,9 @@ def graph(connection: sqlite3.Connection, report_id: str) -> dict:
         row["id"]: entity_view(row)
         for row in connection.execute(
             """SELECT e.* FROM entities e WHERE e.id IN (
-                   SELECT left_entity_id FROM report_links WHERE left_report_id = :id OR right_report_id = :id
+                   SELECT left_entity_id FROM visible_report_links WHERE left_report_id = :id OR right_report_id = :id
                    UNION
-                   SELECT right_entity_id FROM report_links WHERE left_report_id = :id OR right_report_id = :id
+                   SELECT right_entity_id FROM visible_report_links WHERE left_report_id = :id OR right_report_id = :id
                )""",
             {"id": report_id},
         )

@@ -4,19 +4,20 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 import boto3
 from botocore.response import StreamingBody
 from botocore.stub import Stubber
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from PIL import Image
 
 from backend.app import create_app
 from backend.core.settings import Settings
-from backend.core.storage import ImageUpload, S3Storage, stream_evidence
-from backend.models.records import Attachment
+from backend.core.storage import S3Storage
 from backend.schemas.core import PatternLink
 from backend.services.matching import save_pattern_link
 
@@ -120,6 +121,17 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(stale.status_code, 409)
         self.assertEqual(len(self.detail(report)["attachments"]), 2)
 
+    def test_truncated_jpeg_is_rejected_before_storage(self):
+        with io.BytesIO() as buffer:
+            Image.new("RGB", (12, 12), "red").save(buffer, format="JPEG")
+            broken = buffer.getvalue()[:-10]
+        response = self.client.post(
+            "/api/customer/reports", data={"description": "Ảnh biên lai"},
+            files={"images": ("receipt.jpg", broken, "image/jpeg")},
+        )
+        self.assertEqual(response.status_code, 415)
+        self.assertEqual(list(self.app.state.storage.directory.iterdir()), [])
+
     def test_concurrent_idempotency_and_failed_storage(self):
         headers = {"Idempotency-Key": str(uuid4())}
         path = "/api/customer/reports"
@@ -212,6 +224,65 @@ class CoreTest(unittest.TestCase):
         self.assertTrue(verified.json()["verified"])
         self.assertEqual(len(self.graph(url_report)["links"]), 1)
 
+    def test_url_distinguishes_idn_from_a_different_domain(self):
+        def submit_url(url):
+            quote = f"Tin nhắn chứa {url}."
+            report = self.submit(quote)
+            result = self.entity(report, quote, url, kind="url")
+            self.assertEqual(result.status_code, 200, result.text)
+            return report
+
+        original = submit_url("https://faß.invalid/Login")
+        alias = submit_url("https://xn--fa-hia.invalid/Login")
+        different = submit_url("https://fass.invalid/Login")
+        self.assertEqual(len(self.graph(original)["links"]), 1)
+        self.assertEqual(len(self.graph(alias)["links"]), 1)
+        self.assertEqual(self.graph(different)["links"], [])
+
+    def test_deduplication_by_transaction_or_shared_image(self):
+        evidence = {"images": ("receipt.png", png("teal"), "image/png")}
+        first_text = f"Tôi nhận cuộc gọi từ {PHONE}."
+        first = self.client.post(
+            "/api/customer/reports", data={"description": first_text, "transaction_ref": "TX-05"}, files=evidence,
+        ).json()
+        second_text = f"Người báo cáo ghi số liên hệ {PHONE}."
+        second = self.client.post(
+            "/api/inbox/reports", headers=STAFF,
+            data={"description": second_text, "source": "cs", "source_ref": "CS-05", "transaction_ref": "TX-05"},
+        ).json()
+        third_text = f"Tôi có biên lai và số người gọi {PHONE}."
+        third = self.submit(third_text)
+        for report, quote in ((first, first_text), (second, second_text), (third, third_text)):
+            result = self.entity(report, quote)
+            self.assertEqual(result.status_code, 200, result.text)
+        self.assertCountEqual(self.detail(first)["possible_duplicate_ids"], [second["id"]])
+        self.assertEqual(len(self.graph(first)["links"]), 1)
+        self.assertEqual(len(self.graph(second)["links"]), 1)
+        self.assertNotIn(first["id"], [node["id"] for node in self.graph(second)["nodes"]])
+        with self.db.session(write=True) as connection, self.assertRaises(HTTPException):
+            save_pattern_link(connection, PatternLink(
+                report_id=first["id"], related_report_id=second["id"], reason="Cùng giao dịch", similarity=0.9,
+            ))
+
+        self.client.post(
+            f"/api/inbox/reports/{third['id']}/request-evidence", headers=STAFF, json={"message": "Gửi biên lai."},
+        )
+        tracking = self.tracking(third)
+        data = {key: tracking[key] for key in ("lookup_code", "evidence_request_id")}
+        supplement = self.client.post("/api/customer/reports/evidence", data=data, files=evidence)
+        self.assertEqual(supplement.status_code, 200, supplement.text)
+        self.assertCountEqual(self.detail(first)["possible_duplicate_ids"], [second["id"], third["id"]])
+        self.assertEqual(self.graph(first)["links"], [])
+        self.assertEqual(self.graph(third)["links"][0]["link_type"], "evidence_backed")
+        case = self.client.post(
+            "/api/cases", headers=STAFF,
+            json={"title": "Hồ sơ ảnh trùng", "report_ids": [first["id"], second["id"], third["id"]]},
+        ).json()
+        exported = self.client.get(f"/api/cases/{case['id']}/export", headers=STAFF)
+        sheet = load_workbook(io.BytesIO(exported.content))["Links"]
+        self.assertEqual({sheet["B2"].value, sheet["C2"].value}, {second["id"], third["id"]})
+        self.assertEqual(sheet.max_row, 2)
+
     def test_risk_case_atomic_close_and_excel(self):
         first_text = f"Đối tượng dùng số {PHONE}."
         first = self.submit(first_text)
@@ -242,6 +313,7 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(self.tracking(first)["step"], 3)
         self.assertEqual(self.detail(candidate)["risk_score"], 55)
         self.assertEqual(self.detail(candidate)["priority"], "01")
+        self.assertEqual(self.detail(candidate)["risk_factors"], {"urgency": 0, "high_amount": 30, "prior_blacklist": 25})
         self.assertEqual([event["action"] for event in closed.json()["audit"]].count("case_closed"), 1)
         self.assertEqual(closed.json()["blacklist"][0]["entity_id"], entity_id)
         download = self.client.get(f"{case_url}/export", headers=STAFF)
@@ -263,24 +335,69 @@ class CoreTest(unittest.TestCase):
                 connection.execute("INSERT INTO audit_logs(action,actor,details,created_at) VALUES('x','x','{}','x')")
         self.assertEqual(self.client.get("/docs").status_code, 200)
         spec = self.client.get("/openapi.json").json()
-        self.assertIn("/api/inbox/reports/{report_id}/graph", spec["paths"])
+        expected_models = {
+            "/api/inbox/reports": "ReportPage",
+            "/api/inbox/reports/{report_id}": "ReportDetail",
+            "/api/inbox/reports/{report_id}/graph": "RelationshipGraph",
+            "/api/cases/{case_id}": "CaseDetail",
+        }
+        for path, model in expected_models.items():
+            schema = spec["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+            self.assertEqual(schema["$ref"], f"#/components/schemas/{model}")
         self.assertIn("APIKeyHeader", spec["components"]["securitySchemes"])
 
-    def test_s3_adapter_private_roundtrip(self):
-        settings = Settings(STAFF_KEY, s3_bucket="fraudbridge-demo", s3_prefix="proof/")
-        client = boto3.client("s3", region_name="ap-southeast-1", aws_access_key_id="test", aws_secret_access_key="test")
-        storage = S3Storage(settings, client)
+    def test_upgrade_preserves_existing_reports(self):
+        report = self.submit("Được tạo trước khi nâng cấp", source="email")
+        with self.db.session(write=True) as connection:
+            connection.execute("DROP VIEW visible_report_links")
+            connection.execute("DROP VIEW report_duplicate_pairs")
+            connection.execute("DROP INDEX reports_transaction_idx")
+            connection.execute("PRAGMA user_version = 1")
+        self.db.initialize()
+        self.assertEqual(self.tracking(report)["lookup_code"], report["lookup_code"])
+        self.assertEqual(self.detail(report)["description"], "Được tạo trước khi nâng cấp")
+        with self.db.session() as connection:
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+
+    def test_s3_private_upload_retry_and_rollback(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        settings = Settings(STAFF_KEY, Path(directory), s3_bucket="fraudbridge-demo", s3_prefix="proof/")
+        sdk = boto3.client("s3", region_name="ap-southeast-1", aws_access_key_id="test", aws_secret_access_key="test")
+        with patch("boto3.client", return_value=sdk):
+            app = create_app(settings)
+        self.assertIsInstance(app.state.storage, S3Storage)
+        api = self.enterContext(TestClient(app))
+        stub = self.enterContext(Stubber(sdk))
+        path = "/api/customer/reports"
+        form = {"description": "Ảnh bằng chứng trong S3"}
         content = png("black")
-        image = ImageUpload(Attachment("image-id", "image/png", len(content), "placeholder"), content)
-        params = {"Bucket": "fraudbridge-demo", "Key": "proof/image-id"}
-        with Stubber(client) as stub:
-            stub.add_response("put_object", {}, {**params, "Body": content, "ContentType": "image/png"})
-            stub.add_response("get_object", {"Body": StreamingBody(io.BytesIO(content), len(content))}, params)
-            stub.add_response("delete_object", {}, params)
-            storage.put(image)
-            self.assertEqual(b"".join(stream_evidence(storage, "image-id")), content)
-            storage.delete("image-id")
-            stub.assert_no_pending_responses()
+        file_id, second_id = "a" * 32, "b" * 32
+        first = {"Bucket": "fraudbridge-demo", "Key": f"proof/{file_id}"}
+        second = {"Bucket": "fraudbridge-demo", "Key": f"proof/{second_id}"}
+        files = {"images": ("report.png", content, "image/png")}
+        headers = {"Idempotency-Key": str(uuid4())}
+        stub.add_response("put_object", {}, {**first, "Body": content, "ContentType": "image/png"})
+        with patch("backend.core.storage.record_id", return_value=file_id):
+            report = api.post(path, data=form, files=files, headers=headers)
+            replayed = api.post(path, data=form, files=files, headers=headers)
+        self.assertEqual((report.status_code, replayed.status_code), (201, 200))
+        self.assertEqual(report.json()["lookup_code"], replayed.json()["lookup_code"])
+        evidence = f"/api/inbox/reports/{report.json()['id']}/evidence/{file_id}"
+        self.assertEqual(api.get(evidence).status_code, 401)
+        stub.add_response("get_object", {"Body": StreamingBody(io.BytesIO(content), len(content))}, first)
+        self.assertEqual(api.get(evidence, headers=STAFF).content, content)
+
+        stub.add_client_error(
+            "put_object", service_error_code="AccessDenied", http_status_code=403,
+            expected_params={**second, "Body": content, "ContentType": "image/png"},
+        )
+        stub.add_response("delete_object", {}, second)
+        with patch("backend.core.storage.record_id", return_value=second_id):
+            self.assertEqual(api.post(path, data=form, files=files).status_code, 503)
+        with app.state.database.session() as connection:
+            self.assertEqual(connection.execute("SELECT count(*) FROM reports").fetchone()[0], 1)
+            self.assertEqual(connection.execute("SELECT count(*) FROM audit_logs").fetchone()[0], 1)
+        stub.assert_no_pending_responses()
 
 
 if __name__ == "__main__":

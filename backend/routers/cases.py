@@ -4,6 +4,7 @@ from fastapi import APIRouter, Query, Request, Response
 
 from backend.core.dependencies import Staff
 from backend.schemas.core import CaseInput, CaseMembers, CloseCase, Identifier
+from backend.schemas.responses import CaseDetail, CasePage
 from backend.services import case
 from backend.services.export import export_case
 
@@ -12,7 +13,7 @@ router = APIRouter(prefix="/api/cases", tags=["Cases"])
 EXCEL = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-@router.get("")
+@router.get("", response_model=CasePage)
 def list_cases(
     request: Request, actor: Staff, status: Literal["open", "closed"] | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50, offset: Annotated[int, Query(ge=0, le=10**9)] = 0,
@@ -25,7 +26,7 @@ def list_cases(
         return {"items": [dict(row) for row in rows], "limit": limit, "offset": offset}
 
 
-@router.post("", status_code=201)
+@router.post("", response_model=CaseDetail, status_code=201)
 def create_case(request: Request, payload: CaseInput, actor: Staff):
     state = request.app.state
     with state.database.session(write=True) as connection:
@@ -33,14 +34,14 @@ def create_case(request: Request, payload: CaseInput, actor: Staff):
         return case.case_detail(connection, case_id, state.settings.high_amount_vnd)
 
 
-@router.get("/{case_id}")
+@router.get("/{case_id}", response_model=CaseDetail)
 def case_detail(request: Request, case_id: Identifier, actor: Staff):
     state = request.app.state
     with state.database.session(snapshot=True) as connection:
         return case.case_detail(connection, case_id, state.settings.high_amount_vnd)
 
 
-@router.put("/{case_id}/reports")
+@router.put("/{case_id}/reports", response_model=CaseDetail)
 def add_reports(request: Request, case_id: Identifier, payload: CaseMembers, actor: Staff):
     state = request.app.state
     with state.database.session(write=True) as connection:
@@ -48,7 +49,7 @@ def add_reports(request: Request, case_id: Identifier, payload: CaseMembers, act
         return case.case_detail(connection, case_id, state.settings.high_amount_vnd)
 
 
-@router.post("/{case_id}/close")
+@router.post("/{case_id}/close", response_model=CaseDetail)
 def close_case(request: Request, case_id: Identifier, payload: CloseCase, actor: Staff):
     state = request.app.state
     with state.database.session(write=True) as connection:
@@ -56,7 +57,10 @@ def close_case(request: Request, case_id: Identifier, payload: CloseCase, actor:
         return case.case_detail(connection, case_id, state.settings.high_amount_vnd)
 
 
-@router.get("/{case_id}/export", responses={200: {"content": {EXCEL: {"schema": {"type": "string", "format": "binary"}}}}})
+@router.get(
+    "/{case_id}/export", response_class=Response,
+    responses={200: {"content": {EXCEL: {"schema": {"type": "string", "format": "binary"}}}}},
+)
 def download_case(request: Request, case_id: Identifier, actor: Staff):
     state = request.app.state
     with state.database.session(snapshot=True) as connection:
