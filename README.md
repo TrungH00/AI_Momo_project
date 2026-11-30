@@ -1,93 +1,108 @@
-# AI_Momo_project · FraudBridge Core Backend
+# FraudBridge · Core Backend & Data
 
-Phần **Người 1 – Core Backend & Data** xử lý phản ánh từ lúc tiếp nhận đến khi nhân viên MoMo chốt hồ sơ. [Lưu đồ PNG](docs/FraudBridge-Core-Workflow.png) · [Bản chỉnh sửa draw.io](docs/FraudBridge-Core-Workflow.drawio)
+Phần Người 1 tiếp nhận phản ánh, đối chiếu bằng chứng và hỗ trợ đội ngũ MoMo chốt hồ sơ.
 
-## Chạy tại máy
+[Lưu đồ PNG](docs/FraudBridge-Core-Workflow.png) · [Bản draw.io](docs/FraudBridge-Core-Workflow.drawio)
 
-Yêu cầu Python 3.12+ với SQLite 3.38+.
+## Chạy nhanh
+
+Mở PowerShell tại thư mục repo. Dùng Python 3.12+ và SQLite 3.38+.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 $env:FB_STAFF_KEY = .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"
+$env:FB_STAFF_KEY
 .\.venv\Scripts\python.exe -m uvicorn backend.app:create_app --factory
 ```
 
-Mở Swagger tại [localhost:8000/docs](http://127.0.0.1:8000/docs). Dùng giá trị `FB_STAFF_KEY` trong **Authorize** để gọi API của đội ngũ MoMo. Các API khách hàng dùng mã tra cứu.
+Mở Swagger. Chọn **Authorize** và dán khóa vừa hiện để gọi API của đội ngũ MoMo. [Mở Swagger](http://127.0.0.1:8000/docs)
 
-| Biến | Giá trị |
-| --- | --- |
-| `FB_STAFF_KEY` | Khóa demo từ 32 byte. Giữ ở máy chủ. |
-| `FB_STAFF_ACTOR` | Định danh ghi vào audit. Mặc định `momo_staff`. |
-| `FB_DATA_DIR` | Thư mục dữ liệu bền vững. Mặc định `data/`. |
-| `FB_HIGH_AMOUNT_VND` | Ngưỡng tiền demo. Mặc định 5.000.000 VND. |
-| `FB_S3_BUCKET` | Bucket riêng tư. Khi để trống, ảnh lưu ở `data/images/`. |
-| `FB_S3_PREFIX`, `FB_S3_ENDPOINT_URL` | Tiền tố đối tượng, mặc định `fraudbridge`, và endpoint tùy chọn cho dịch vụ tương thích S3. |
+## Luồng demo
 
-Để dùng S3, cấp thông tin xác thực qua IAM hoặc chuỗi cấu hình chuẩn của AWS. Vai trò cần quyền `GetObject`, `PutObject`, `DeleteObject` trong tiền tố cấu hình. Ảnh được đọc qua API có phân quyền. [Boto3 S3](https://docs.aws.amazon.com/boto3/latest/reference/services/s3.html)
-
-## 1. Database & Storage
-
-| Bảng | Khóa chính | Dữ liệu và quan hệ |
+| Bước | Thao tác | Kết quả cần thấy |
 | --- | --- | --- |
-| `reports` | `id` | Báo cáo, nguồn, giao dịch, mã tra cứu, trạng thái và danh mục ảnh. `case_id` nối với hồ sơ điều tra nếu đã gom nhóm. |
-| `entities` | `id` | Thực thể đã chuẩn hóa, vai trò, đoạn trích và vị trí. `report_id` nối về báo cáo. |
-| `report_links` | `id` | Nối hai báo cáo. Liên kết chính xác giữ ID thực thể hai bên. Gợi ý tương đồng giữ lý do và điểm. |
-| `cases` | `id` | Tên, trạng thái, kết luận và thời điểm chốt hồ sơ. |
-| `blacklist` | `kind`, `normalized_value`, `issuer` | Định danh đã được chọn khi chốt gian lận, truy về hồ sơ và thực thể nguồn. |
-| `audit_logs` | `id` | Thao tác, người thực hiện, thời điểm và chi tiết thay đổi của phản ánh hoặc hồ sơ. |
+| **1. Database & Storage** | Khởi động ứng dụng. | SQLite tự tạo sáu bảng. Ảnh demo lưu ở `data/images/`. |
+| **2. Customer Intake** | Gửi phản ánh, tra cứu và bổ sung ảnh theo yêu cầu. | Có mã tra cứu. Trạng thái đi từ Đã nhận đến Đang xử lý rồi Đã xử lý. |
+| **3. Report Hub** | Nhập phản ánh từ các kênh, lọc và phân loại. | Hàng chờ hiển thị báo cáo có thể trùng và mức ưu tiên 01–03. |
+| **4. Entity Matching** | Đối chiếu số điện thoại, tài khoản hoặc URL. | Liên kết chính xác mở được bằng chứng ở cả hai báo cáo. |
+| **5. Case & Export** | Gom phản ánh, ghi kết luận và xuất Excel. | Trạng thái và Audit Log được cập nhật. Có tệp `.xlsx` của hồ sơ. |
 
-`backend/core/database.py` khởi tạo và nâng phiên bản từ `schema.sql`. Phiên bản 2 thêm chỉ mục giao dịch và hai view SQL dùng chung cho khâu nhận diện trùng và hiển thị liên kết. Các báo cáo và mã tra cứu đã có được giữ lại khi nâng phiên bản.
+**Kiểm tra đối chiếu.** Dùng hai phản ánh về hai sự việc riêng, với lời kể khác nhau nhưng cùng số người gọi. Cặp này được gợi ý xem cùng. Một phản ánh ghi số đó là tổng đài vẫn giữ vai trò riêng.
 
-Khi có ảnh, API kiểm tra định dạng JPEG, PNG hoặc WebP và giải mã trước khi lưu. Mỗi lần gửi tối đa 5 ảnh, mỗi ảnh tối đa 5 MiB. Kho ảnh lưu theo ID. SQLite giữ danh mục ảnh gồm ID, loại, kích thước và SHA-256. Khi ghi báo cáo lỗi, máy chủ thu hồi các ảnh vừa lưu. Khi chuyển từ lưu cục bộ sang S3, di chuyển ảnh theo đúng ID.
+## Tích hợp
 
-## 2. Customer Intake & Tracking
+<details>
+<summary>API cho từng bước</summary>
 
-1. Gọi `POST /api/customer/reports` với form `description`. Có thể đính kèm `transaction_ref`, `amount_vnd` và `images`. Lưu `id` và `lookup_code` từ phản hồi `201`. UI tạo và giữ UUID v4 trong `Idempotency-Key` qua các lần gửi lại của cùng yêu cầu.
-2. Gọi `POST /api/customer/reports/status` với `{"lookup_code":"<mã tra cứu>"}`. Kiểm tra ba bước `received` (Đã nhận), `in_review` (Đang xử lý), `resolved` (Đã xử lý).
-3. Nhân viên gọi `POST /api/inbox/reports/{report_id}/request-evidence` với `{"message":"Vui lòng gửi ảnh biên lai."}`. Lần tra cứu tiếp theo trả lời nhắn và `evidence_request_id`.
-4. Khách gọi `POST /api/customer/reports/evidence` với `lookup_code`, `evidence_request_id` và ảnh theo yêu cầu. Sau khi gửi thành công, lời nhắn được xóa và hồ sơ vẫn ở `in_review`. Nhân viên mở ảnh nguồn qua `GET /api/inbox/reports/{report_id}/evidence/{attachment_id}`.
+**Khách hàng**
 
-## 3. Report Hub
-
-1. Nhập qua `POST /api/inbox/reports` với nội dung và trường nguồn. Dùng `source` nhận `in_app`, `email`, `cs` hoặc `partner`. Gửi `source_ref` theo ID báo cáo tại kênh. Dùng `origin_ref` chung cho bản chuyển tiếp có cùng nguồn gốc.
-2. Gửi lại nguyên dữ liệu với cùng `Idempotency-Key` hoặc cùng cặp `source` và `source_ref` trả báo cáo cũ (`200`). Nếu đổi dữ liệu trên cùng khóa, API trả `409`. Hai báo cáo riêng trùng mã giao dịch, cùng nguồn gốc, cùng ảnh hoặc cùng dấu vết lần gửi được đánh dấu **có thể trùng** để nhân viên rà soát.
-3. Dùng `GET /api/inbox/reports` để lọc `source`, `status`, `priority`, `duplicates_only` và tìm theo `q`. Phân trang bằng `limit`, `offset`. Mở `GET /api/inbox/reports/{report_id}` để xem `possible_duplicate_ids`, bằng chứng và audit.
-4. Gọi `PATCH /api/inbox/reports/{report_id}/triage` với `urgent` và `amount_vnd` nếu cần điều chỉnh. JSON trả từng khoản điểm trong `risk_factors`.
-
-| Dấu hiệu | Điểm |
+| API | Dữ liệu hoặc kết quả chính |
 | --- | --- |
-| Nhân viên xác định cấp bách | 45 |
-| Số tiền đạt ngưỡng cấu hình | 30 |
-| Thực thể có bằng chứng khớp Blacklist từ hồ sơ khác | 25 |
+| `POST /api/customer/reports` | Gửi form `description`. Thêm `transaction_ref`, `amount_vnd`, `images` nếu có. Nhận `id` và `lookup_code`. |
+| `POST /api/customer/reports/status` | Tra cứu bằng `lookup_code`. Nếu cần bổ sung ảnh, phản hồi có lời nhắn và `evidence_request_id`. |
+| `POST /api/customer/reports/evidence` | Gửi `lookup_code`, `evidence_request_id` và `images`. |
 
-Ưu tiên `01` từ 45 điểm, `02` từ 25 đến 44, `03` dưới 25. Ví dụ, chỉ đạt ngưỡng tiền thì được 30 điểm và đứng ở mức `02`. Có thêm định danh khớp Blacklist thì được 55 điểm và lên mức `01`.
+**Đội ngũ MoMo**
 
-## 4. Entity Matching
+| API | Thao tác |
+| --- | --- |
+| `POST /api/inbox/reports` | Đặt `source` là `in_app`, `email`, `cs` hoặc `partner`. Gắn `source_ref` và dùng cùng `origin_ref` cho bản chuyển tiếp. |
+| `GET /api/inbox/reports` | Lọc hàng chờ theo nguồn, trạng thái, ưu tiên hoặc báo cáo có thể trùng. |
+| `PATCH /api/inbox/reports/{report_id}/triage` | Đánh dấu cấp bách hoặc điều chỉnh số tiền. |
+| `POST /api/inbox/reports/{report_id}/request-evidence` | Gửi `message` yêu cầu khách bổ sung ảnh. |
+| `PUT /api/inbox/reports/{report_id}/entities` | Ghi thực thể và nguồn bằng chứng. |
+| `POST /api/inbox/reports/{report_id}/entities/{entity_id}/verify-image` | Xác nhận thực thể đọc từ ảnh. |
+| `GET /api/inbox/reports/{report_id}/graph` | Đọc `nodes`, `edges` và `links`. |
+| `POST /api/cases` | Gom phản ánh qua `title` và `report_ids`. |
+| `POST /api/cases/{case_id}/close` | Lưu `outcome`, `resolution` và danh sách `blacklist_entity_ids` nếu có. |
+| `GET /api/cases/{case_id}/export` | Tải hồ sơ dạng Excel. |
 
-1. Gọi `PUT /api/inbox/reports/{report_id}/entities` với mảng `entities`. Mỗi phần tử dùng `kind`, `role`, `raw_value`, `quote` và nguồn. Văn bản dùng `start_offset` bao gồm ký tự đầu và `end_offset` loại ký tự cuối, tính theo chỉ số Unicode của Python trên `description`. Ảnh dùng `attachment_id`. Sau khi đối chiếu ảnh, nhân viên xác nhận qua `POST /api/inbox/reports/{report_id}/entities/{entity_id}/verify-image`.
-2. SQL khớp giá trị chuẩn hóa khi hai thực thể có vai trò `suspect` và có nguồn kiểm tra được. Tài khoản ngân hàng cần cùng mã `issuer`. Cặp báo cáo có thể trùng được loại khỏi đồ thị và danh sách liên kết trong Excel, kể cả khi phát hiện trùng sau lúc khách bổ sung ảnh.
-3. Gọi `GET /api/inbox/reports/{report_id}/graph`. `nodes` chứa báo cáo và thực thể. `edges` nối chúng. `links` chứa lý do và hai thực thể mang nguồn khi nhãn là `evidence_backed`. Gợi ý AI dùng nhãn `unconfirmed_similarity`.
+Kiểu đầu vào và đầu ra đầy đủ có trong [OpenAPI](http://127.0.0.1:8000/openapi.json).
 
-**Ca đối chiếu mẫu** gồm một báo cáo ghi số người gọi `0900000123`, một báo cáo độc lập ghi `+84 900 000 123` cùng vai trò và một báo cáo ghi số đó là tổng đài. Cặp đầu có liên kết kèm hai đoạn nguồn. Báo cáo tổng đài vẫn giữ thực thể với vai trò riêng.
+</details>
 
-## 5. Case & Export
+<details>
+<summary>Quy tắc chống trùng, xếp ưu tiên và chốt hồ sơ</summary>
 
-1. Tạo hồ sơ qua `POST /api/cases` với `title` và `report_ids`. Xem hàng chờ hoặc chi tiết tại `GET /api/cases` và `GET /api/cases/{case_id}`. Bổ sung thành viên qua `PUT /api/cases/{case_id}/reports`.
-2. Chốt qua `POST /api/cases/{case_id}/close`. Gửi `outcome` nhận `confirmed_fraud`, `no_fraud` hoặc `inconclusive`, cùng `resolution`. Khi xác nhận gian lận, nhân viên chọn các `blacklist_entity_ids` đã đối chiếu nguồn trong chính hồ sơ.
-3. Chốt hồ sơ, cập nhật trạng thái báo cáo, thêm Blacklist và ghi Audit Log diễn ra trong một giao dịch SQLite. Tra cứu của khách chuyển sang bước 3 sau khi lưu thành công. Gửi lại cùng quyết định sẽ nhận lại hồ sơ đã chốt.
-4. Tải tệp `.xlsx` qua `GET /api/cases/{case_id}/export`. Kiểm tra sáu sheet `Case`, `Reports`, `Evidence`, `Links`, `Blacklist` và `Audit`.
+- **Gửi lại.** Giữ UUID v4 trong `Idempotency-Key` khi gửi lại từ giao diện. Khi nhập đa nguồn, giữ cặp `source`–`source_ref`. Cùng khóa và dữ liệu trả `200` với mã cũ. Dữ liệu thay đổi trả `409`.
+- **Có thể trùng.** Báo cáo chung giao dịch, nguồn gốc, ảnh hoặc nội dung gửi được giữ riêng để rà soát. Cặp này được loại khỏi liên kết trong đồ thị và Excel.
+- **Ưu tiên.** `risk_factors` trả 45 điểm cho cấp bách, 30 điểm nếu đạt ngưỡng tiền và 25 điểm nếu định danh có bằng chứng khớp Blacklist từ hồ sơ khác. Mức `01` từ 45 điểm, `02` từ 25 đến 44, `03` dưới 25.
+- **Đối chiếu.** `evidence_backed` cần cùng định danh, vai trò `suspect` và bằng chứng ở cả hai phía. Tài khoản cần cùng mã ngân hàng `issuer`. Gợi ý tương đồng dùng `unconfirmed_similarity`.
+- **Chốt.** Khách theo dõi theo thứ tự `received` → `in_review` → `resolved`. Nhân viên chỉ chọn định danh đã kiểm tra trong hồ sơ để đưa vào Blacklist khi kết luận `confirmed_fraud`.
 
-## Ghép với Người 2
+</details>
 
-1. Dùng `mount_core(app, Settings.from_env())` trong ứng dụng chung và tải `/openapi.json` để đọc kiểu đầu vào, đầu ra trong Swagger. Hợp đồng Python ở `backend/schemas/`.
-2. Kết quả trích xuất đi vào `EntityInput`. Dùng `save_pattern_link(connection, PatternLink(...))` trong giao dịch ghi để lưu gợi ý tương đồng. Khi ghép xác thực nhân viên, ánh xạ dependency `backend.core.dependencies.staff_actor` sang danh tính thực để ghi đúng người xử lý.
-3. Khi Người 2 đưa bộ dữ liệu mẫu vào CSDL, chạy lại luồng Report Hub → AI Intelligence → Relationship Graph → Case & Export trên Swagger trước khi bàn giao giao diện.
+<details>
+<summary>Ghép với Người 2</summary>
+
+1. Gắn `mount_core(app, Settings.from_env())` vào ứng dụng chung.
+2. Đưa kết quả trích xuất vào `EntityInput`. Với văn bản, `quote` phải khớp nguyên văn đoạn `[start_offset, end_offset)` trong `description` theo chỉ số Unicode Python. Với ảnh, đặt `attachment_id` và chờ xác nhận của nhân viên. [Schema Python](backend/schemas/core.py)
+3. Lưu gợi ý tương đồng bằng `save_pattern_link(connection, PatternLink(...))` trong giao dịch ghi. Dùng danh tính thực cho dependency `staff_actor` khi ghép xác thực.
+
+</details>
+
+<details>
+<summary>CSDL, kho ảnh và cấu hình</summary>
+
+SQLite lưu `reports`, `entities`, `report_links`, `cases`, `blacklist` và `audit_logs`. [Schema SQL](backend/core/schema.sql)
+
+Ảnh hỗ trợ JPEG, PNG và WebP. Giới hạn 5 MiB và 25 MP mỗi ảnh, 5 ảnh mỗi lần gửi và 25 ảnh mỗi phản ánh.
+
+| Biến | Công dụng |
+| --- | --- |
+| `FB_DATA_DIR` | Thư mục SQLite và ảnh cục bộ. Mặc định `data/`. |
+| `FB_HIGH_AMOUNT_VND` | Ngưỡng xếp ưu tiên. Mặc định 5.000.000 VND. |
+| `FB_STAFF_ACTOR` | Tên người thực hiện ghi vào Audit Log ở bản demo. |
+| `FB_S3_BUCKET` | Bucket riêng tư để lưu ảnh. |
+| `FB_S3_PREFIX`, `FB_S3_ENDPOINT_URL` | Tiền tố đối tượng, mặc định `fraudbridge`, và endpoint S3 tùy chọn. |
+
+S3 cần quyền `GetObject`, `PutObject`, `DeleteObject` trong tiền tố cấu hình. Luồng đã thử với kho S3 mô phỏng. Bucket thật dùng thông tin xác thực của nhóm.
+
+</details>
 
 ## Kiểm thử
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
-
-Bộ thử tạo dữ liệu tạm và kiểm tra nâng phiên bản CSDL, gửi đồng thời, ảnh lỗi, bổ sung bằng chứng, nhận diện trùng, đối chiếu định danh, chốt hồ sơ và đọc Excel. Luồng lưu ảnh còn được chạy với dịch vụ S3 mô phỏng qua HTTP, gồm kiểm tra quyền đọc và thu hồi ảnh khi lưu thất bại. Bucket AWS thật cần cấu hình của nhóm mình.
