@@ -1,10 +1,38 @@
 # FraudBridge · Core Backend & Data
 
+## Tóm tắt
+
+FraudBridge gom phản ánh nghi gian lận từ nhiều kênh để đội ngũ MoMo xử lý trong một hàng chờ. Khách gửi phản ánh, đính kèm ảnh nếu có, nhận mã tra cứu và bổ sung bằng chứng khi được yêu cầu.
+
+Phần **Người 1 – Core Backend & Data** phụ trách dữ liệu và luồng xử lý từ tiếp nhận đến chốt hồ sơ. Hệ thống xếp ưu tiên và gợi ý các phản ánh đáng xem cùng. Nhân viên MoMo kiểm tra bằng chứng, gom hồ sơ, ghi kết luận và xuất Excel.
+
+## Thực thể và thuộc tính
+
+| Thực thể | Thuộc tính nghiệp vụ |
+| --- | --- |
+| **Phản ánh**<br>`reports` | Mã phản ánh, mã tra cứu, kênh tiếp nhận và tham chiếu nguồn.<br>Nội dung, mã giao dịch, số tiền, ảnh đính kèm và yêu cầu bổ sung ảnh.<br>Đánh dấu cấp bách, trạng thái, thời điểm tiếp nhận và cập nhật, hồ sơ được gắn. |
+| **Định danh từ bằng chứng**<br>`entities` | Mã bản ghi, phản ánh nguồn, loại định danh (số điện thoại, số tài khoản hoặc URL), giá trị gốc và giá trị chuẩn hóa.<br>Vai trò, mã ngân hàng nếu có, đoạn trích và vị trí trong lời kể hoặc ảnh nguồn, trạng thái xác minh. |
+| **Liên kết giữa phản ánh**<br>`report_links` | Mã liên kết, hai phản ánh, loại liên kết, lý do và thời điểm tạo.<br>Định danh làm căn cứ ở hai phía cho liên kết chính xác, hoặc điểm tương đồng cho gợi ý chưa xác minh. |
+| **Hồ sơ xử lý**<br>`cases` | Mã hồ sơ, tên, trạng thái, kết luận, nội dung xử lý, thời điểm mở và chốt. |
+| **Danh sách theo dõi**<br>`blacklist` | Loại và giá trị chuẩn hóa của định danh, mã ngân hàng nếu có.<br>Hồ sơ xác nhận gian lận, định danh làm căn cứ và thời điểm thêm. |
+| **Nhật ký xử lý**<br>`audit_logs` | Mã nhật ký, thao tác, người thực hiện, thời điểm, chi tiết và phản ánh hoặc hồ sơ liên quan. |
+
+Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy được về lời kể hoặc ảnh của phản ánh nguồn.
+
+## Luồng xử lý
+
+1. **Tiếp nhận.** Phản ánh vào hàng chờ. Khách dùng mã tra cứu để theo dõi ba bước Đã nhận → Đang xử lý → Đã xử lý.
+2. **Rà soát.** Nhân viên MoMo xem mức ưu tiên 01–03, kiểm tra báo cáo có thể trùng và yêu cầu thêm ảnh khi cần.
+3. **Đối chiếu và chốt.** Hai phản ánh độc lập ghi cùng số người gọi có thể được gợi ý xem cùng. Nếu một phản ánh ghi đó là số tổng đài, vai trò được giữ riêng. Nhân viên kiểm tra bằng chứng trước khi ghi kết luận. Hệ thống lưu lịch sử và xuất hồ sơ ra Excel.
+
 [Lưu đồ PNG](docs/FraudBridge-Core-Workflow.png) · [Bản draw.io](docs/FraudBridge-Core-Workflow.drawio)
 
-## Chạy nhanh
+## Chạy và tích hợp
 
-Mở PowerShell tại thư mục repo. Dùng Python 3.12+ và SQLite 3.38+.
+<details>
+<summary>Chạy demo và kiểm thử</summary>
+
+Dùng Python 3.12+ và SQLite 3.38+. Mở PowerShell tại thư mục repo.
 
 ```powershell
 python -m venv .venv
@@ -14,93 +42,45 @@ $env:FB_STAFF_KEY
 .\.venv\Scripts\python.exe -m uvicorn backend.app:create_app --factory
 ```
 
-Mở Swagger. Chọn **Authorize** và dán khóa vừa hiện để gọi API của đội ngũ MoMo. [Mở Swagger](http://127.0.0.1:8000/docs)
-
-## Luồng demo
-
-| Bước | Thao tác | Kết quả cần thấy |
-| --- | --- | --- |
-| **1. Database & Storage** | Khởi động ứng dụng. | SQLite tự tạo sáu bảng. Ảnh demo lưu ở `data/images/`. |
-| **2. Customer Intake** | Gửi phản ánh, tra cứu và bổ sung ảnh theo yêu cầu. | Có mã tra cứu. Trạng thái đi từ Đã nhận đến Đang xử lý rồi Đã xử lý. |
-| **3. Report Hub** | Nhập phản ánh từ các kênh, lọc và phân loại. | Hàng chờ hiển thị báo cáo có thể trùng và mức ưu tiên 01–03. |
-| **4. Entity Matching** | Đối chiếu số điện thoại, tài khoản hoặc URL. | Liên kết chính xác mở được bằng chứng ở cả hai báo cáo. |
-| **5. Case & Export** | Gom phản ánh, ghi kết luận và xuất Excel. | Trạng thái và Audit Log được cập nhật. Có tệp `.xlsx` của hồ sơ. |
-
-**Kiểm tra đối chiếu.** Dùng hai phản ánh về hai sự việc riêng, với lời kể khác nhau nhưng cùng số người gọi. Cặp này được gợi ý xem cùng. Một phản ánh ghi số đó là tổng đài vẫn giữ vai trò riêng.
-
-## Tích hợp
-
-<details>
-<summary>API cho từng bước</summary>
-
-**Khách hàng**
-
-| API | Dữ liệu hoặc kết quả chính |
-| --- | --- |
-| `POST /api/customer/reports` | Gửi form `description`. Thêm `transaction_ref`, `amount_vnd`, `images` nếu có. Nhận `id` và `lookup_code`. |
-| `POST /api/customer/reports/status` | Tra cứu bằng `lookup_code`. Nếu cần bổ sung ảnh, phản hồi có lời nhắn và `evidence_request_id`. |
-| `POST /api/customer/reports/evidence` | Gửi `lookup_code`, `evidence_request_id` và `images`. |
-
-**Đội ngũ MoMo**
-
-| API | Thao tác |
-| --- | --- |
-| `POST /api/inbox/reports` | Đặt `source` là `in_app`, `email`, `cs` hoặc `partner`. Gắn `source_ref` và dùng cùng `origin_ref` cho bản chuyển tiếp. |
-| `GET /api/inbox/reports` | Lọc hàng chờ theo nguồn, trạng thái, ưu tiên hoặc báo cáo có thể trùng. |
-| `PATCH /api/inbox/reports/{report_id}/triage` | Đánh dấu cấp bách hoặc điều chỉnh số tiền. |
-| `POST /api/inbox/reports/{report_id}/request-evidence` | Gửi `message` yêu cầu khách bổ sung ảnh. |
-| `PUT /api/inbox/reports/{report_id}/entities` | Ghi thực thể và nguồn bằng chứng. |
-| `POST /api/inbox/reports/{report_id}/entities/{entity_id}/verify-image` | Xác nhận thực thể đọc từ ảnh. |
-| `GET /api/inbox/reports/{report_id}/graph` | Đọc `nodes`, `edges` và `links`. |
-| `POST /api/cases` | Gom phản ánh qua `title` và `report_ids`. |
-| `POST /api/cases/{case_id}/close` | Lưu `outcome`, `resolution` và danh sách `blacklist_entity_ids` nếu có. |
-| `GET /api/cases/{case_id}/export` | Tải hồ sơ dạng Excel. |
-
-Kiểu đầu vào và đầu ra đầy đủ có trong [OpenAPI](http://127.0.0.1:8000/openapi.json).
-
-</details>
-
-<details>
-<summary>Quy tắc chống trùng, xếp ưu tiên và chốt hồ sơ</summary>
-
-- **Gửi lại.** Giữ UUID v4 trong `Idempotency-Key` khi gửi lại từ giao diện. Khi nhập đa nguồn, giữ cặp `source`–`source_ref`. Cùng khóa và dữ liệu trả `200` với mã cũ. Dữ liệu thay đổi trả `409`.
-- **Có thể trùng.** Báo cáo chung giao dịch, nguồn gốc, ảnh hoặc nội dung gửi được giữ riêng để rà soát. Cặp này được loại khỏi liên kết trong đồ thị và Excel.
-- **Ưu tiên.** `risk_factors` trả 45 điểm cho cấp bách, 30 điểm nếu đạt ngưỡng tiền và 25 điểm nếu định danh có bằng chứng khớp Blacklist từ hồ sơ khác. Mức `01` từ 45 điểm, `02` từ 25 đến 44, `03` dưới 25.
-- **Đối chiếu.** `evidence_backed` cần cùng định danh, vai trò `suspect` và bằng chứng ở cả hai phía. Tài khoản cần cùng mã ngân hàng `issuer`. Gợi ý tương đồng dùng `unconfirmed_similarity`.
-- **Chốt.** Khách theo dõi theo thứ tự `received` → `in_review` → `resolved`. Nhân viên chỉ chọn định danh đã kiểm tra trong hồ sơ để đưa vào Blacklist khi kết luận `confirmed_fraud`.
-
-</details>
-
-<details>
-<summary>Ghép với Người 2</summary>
-
-1. Gắn `mount_core(app, Settings.from_env())` vào ứng dụng chung.
-2. Đưa kết quả trích xuất vào `EntityInput`. Với văn bản, `quote` phải khớp nguyên văn đoạn `[start_offset, end_offset)` trong `description` theo chỉ số Unicode Python. Với ảnh, đặt `attachment_id` và chờ xác nhận của nhân viên. [Schema Python](backend/schemas/core.py)
-3. Lưu gợi ý tương đồng bằng `save_pattern_link(connection, PatternLink(...))` trong giao dịch ghi. Dùng danh tính thực cho dependency `staff_actor` khi ghép xác thực.
-
-</details>
-
-<details>
-<summary>CSDL, kho ảnh và cấu hình</summary>
-
-SQLite lưu `reports`, `entities`, `report_links`, `cases`, `blacklist` và `audit_logs`. [Schema SQL](backend/core/schema.sql)
-
-Ảnh hỗ trợ JPEG, PNG và WebP. Giới hạn 5 MiB và 25 MP mỗi ảnh, 5 ảnh mỗi lần gửi và 25 ảnh mỗi phản ánh.
-
-| Biến | Công dụng |
-| --- | --- |
-| `FB_DATA_DIR` | Thư mục SQLite và ảnh cục bộ. Mặc định `data/`. |
-| `FB_HIGH_AMOUNT_VND` | Ngưỡng xếp ưu tiên. Mặc định 5.000.000 VND. |
-| `FB_STAFF_ACTOR` | Tên người thực hiện ghi vào Audit Log ở bản demo. |
-| `FB_S3_BUCKET` | Bucket riêng tư để lưu ảnh. |
-| `FB_S3_PREFIX`, `FB_S3_ENDPOINT_URL` | Tiền tố đối tượng, mặc định `fraudbridge`, và endpoint S3 tùy chọn. |
-
-S3 cần quyền `GetObject`, `PutObject`, `DeleteObject` trong tiền tố cấu hình. Luồng đã thử với kho S3 mô phỏng. Bucket thật dùng thông tin xác thực của nhóm.
-
-</details>
-
-## Kiểm thử
+Dùng khóa vừa hiện trong **Authorize** để thử API của đội ngũ MoMo. [Swagger](http://127.0.0.1:8000/docs) · [OpenAPI](http://127.0.0.1:8000/openapi.json)
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+</details>
+
+<details>
+<summary>API và quy tắc xử lý</summary>
+
+| API | Thao tác |
+| --- | --- |
+| `POST /api/customer/reports` | Gửi phản ánh và nhận mã tra cứu. |
+| `POST /api/customer/reports/status` | Tra cứu trạng thái và lấy mã yêu cầu bổ sung ảnh nếu có. |
+| `POST /api/customer/reports/evidence` | Gửi ảnh kèm mã tra cứu và mã yêu cầu. |
+| `POST /api/inbox/reports` | Nhập phản ánh từ ứng dụng, email, bộ phận hỗ trợ hoặc đối tác. |
+| `GET /api/inbox/reports` | Lọc hàng chờ. |
+| `PATCH /api/inbox/reports/{report_id}/triage` | Đánh dấu cấp bách hoặc điều chỉnh số tiền. |
+| `POST /api/inbox/reports/{report_id}/request-evidence` | Yêu cầu khách bổ sung ảnh. |
+| `PUT /api/inbox/reports/{report_id}/entities` | Ghi định danh và nguồn bằng chứng. |
+| `POST /api/inbox/reports/{report_id}/entities/{entity_id}/verify-image` | Xác nhận định danh đọc từ ảnh. |
+| `GET /api/inbox/reports/{report_id}/graph` | Xem liên kết và căn cứ từ mỗi phản ánh. |
+| `POST /api/cases` | Gom phản ánh vào hồ sơ. |
+| `POST /api/cases/{case_id}/close` | Ghi kết luận. Có thể chọn định danh đã kiểm tra vào Blacklist khi kết luận `confirmed_fraud`. |
+| `GET /api/cases/{case_id}/export` | Tải hồ sơ Excel. |
+
+- **Chống trùng.** Giữ UUID v4 trong `Idempotency-Key` khi gửi lại, hoặc cặp `source`–`source_ref` khi nhập đa nguồn. Cùng khóa và dữ liệu trả mã cũ (`200`). Cùng khóa với dữ liệu khác trả `409`. Dùng chung `origin_ref` cho bản chuyển tiếp cùng gốc. Cặp có thể trùng được giữ riêng để rà soát và được loại khỏi liên kết trong đồ thị và Excel.
+- **Ưu tiên.** Cấp bách cộng 45 điểm. Đạt ngưỡng tiền cộng 30 điểm. Định danh có bằng chứng khớp Blacklist từ hồ sơ khác cộng 25 điểm. Mức `01` từ 45 điểm, `02` từ 25 đến 44, `03` dưới 25.
+- **Đối chiếu.** `evidence_backed` yêu cầu khớp định danh có vai trò `suspect` và có bằng chứng hai phía. Số tài khoản cần cùng mã ngân hàng `issuer`. Gợi ý tương đồng mang nhãn `unconfirmed_similarity`.
+
+</details>
+
+<details>
+<summary>Kho dữ liệu, cấu hình và ghép với Người 2</summary>
+
+- **Dữ liệu.** Mặc định SQLite ở `data/fraudbridge.sqlite3` và ảnh ở `data/images/`. Ảnh JPEG, PNG hoặc WebP, tối đa 5 MiB và 25 MP mỗi ảnh, 5 ảnh mỗi lần gửi và 25 ảnh mỗi phản ánh. [Schema SQL](backend/core/schema.sql)
+- **Cấu hình.** `FB_DATA_DIR` đổi thư mục dữ liệu. `FB_HIGH_AMOUNT_VND` đổi ngưỡng tiền, mặc định 5.000.000 VND. `FB_STAFF_ACTOR` đặt tên hiển thị trong Audit Log bản demo.
+- **S3.** `FB_S3_BUCKET` chọn bucket riêng tư. `FB_S3_PREFIX` mặc định là `fraudbridge`. Có thể đặt `FB_S3_ENDPOINT_URL`. Cần quyền `GetObject`, `PutObject` và `DeleteObject` trong tiền tố đã chọn. Bản demo đã thử với kho S3 mô phỏng.
+- **Ghép AI.** Gắn `mount_core(app, Settings.from_env())`. Dùng `EntityInput` cho kết quả trích xuất. Văn bản cần `quote` khớp đoạn `[start_offset, end_offset)` trong `description` theo chỉ số Unicode Python. Với ảnh, dùng `attachment_id` và xác nhận nguồn. Lưu gợi ý tương đồng bằng `save_pattern_link(connection, PatternLink(...))` trong giao dịch ghi. Khi ghép xác thực, `staff_actor` nhận danh tính người xử lý. [Schema Python](backend/schemas/core.py)
+
+</details>
