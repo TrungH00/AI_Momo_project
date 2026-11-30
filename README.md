@@ -76,7 +76,7 @@ Dùng khóa vừa hiện trong **Authorize** để thử API của đội ngũ M
 </details>
 
 <details>
-<summary>Kho dữ liệu, cấu hình và ghép với Người 2</summary>
+<summary>Kho dữ liệu, cấu hình và ghép với ah HIẾU</summary>
 
 - **Dữ liệu.** Mặc định SQLite ở `data/fraudbridge.sqlite3` và ảnh ở `data/images/`. Ảnh JPEG, PNG hoặc WebP, tối đa 5 MiB và 25 MP mỗi ảnh, 5 ảnh mỗi lần gửi và 25 ảnh mỗi phản ánh. [Schema SQL](backend/core/schema.sql)
 - **Cấu hình.** `FB_DATA_DIR` đổi thư mục dữ liệu. `FB_HIGH_AMOUNT_VND` đổi ngưỡng tiền, mặc định 5.000.000 VND. `FB_STAFF_ACTOR` đặt tên hiển thị trong Audit Log bản demo.
