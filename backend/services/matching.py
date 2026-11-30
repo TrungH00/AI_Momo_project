@@ -167,11 +167,14 @@ def save_pattern_link(connection: sqlite3.Connection, pattern: PatternLink) -> s
 
 def graph(connection: sqlite3.Connection, report_id: str) -> dict:
     report = get_report(connection, report_id)
-    nodes = {report_id: {"id": report_id, "type": "report", "source": report["source"]}}
+    nodes = {
+        report_id: {"id": report_id, "type": "report", "source": report["source"], "source_ref": report["source_ref"]}
+    }
     edges = {}
     links = []
     pairs = connection.execute(
-        """SELECT l.*, a.source AS left_source, b.source AS right_source
+        """SELECT l.*, a.source AS left_source, b.source AS right_source,
+                  a.source_ref AS left_ref, b.source_ref AS right_ref
            FROM visible_report_links l
            JOIN reports a ON a.id = left_report_id JOIN reports b ON b.id = right_report_id
            WHERE left_report_id = ? OR right_report_id = ?
@@ -195,7 +198,9 @@ def graph(connection: sqlite3.Connection, report_id: str) -> dict:
         )}
         for side in ("left", "right"):
             endpoint = pair[f"{side}_report_id"]
-            nodes[endpoint] = {"id": endpoint, "type": "report", "source": pair[f"{side}_source"]}
+            nodes[endpoint] = {
+                "id": endpoint, "type": "report", "source": pair[f"{side}_source"], "source_ref": pair[f"{side}_ref"],
+            }
         if pair["link_type"] == "unconfirmed_similarity":
             edges[pair["id"]] = {
                 "id": pair["id"], "source": pair["left_report_id"], "target": pair["right_report_id"],

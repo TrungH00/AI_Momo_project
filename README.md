@@ -28,7 +28,22 @@ Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy đư�
 ## Chạy và tích hợp
 
 <details>
-<summary>Chạy demo và kiểm thử</summary>
+<summary>Chạy web demo</summary>
+
+Tại thư mục repo, dùng môi trường Python đã cài các thư viện trong `requirements.txt`.
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.demo:create_demo --factory --host 127.0.0.1 --port 8000
+```
+
+Mở Report Hub và chọn **Phân tích** ở phản ánh `FB-1048`. Chọn **Xem liên kết** để mở đồ thị hoặc **Case Workspace** để duyệt danh sách hồ sơ. [Mở web](http://127.0.0.1:8000)
+
+Dữ liệu mẫu được lưu riêng tại `data/web-demo/`. Bản thử trích xuất định danh từ lời kể theo quy tắc.
+
+</details>
+
+<details>
+<summary>Chạy API và kiểm thử</summary>
 
 Dùng Python 3.12+ và SQLite 3.38+. Mở PowerShell tại thư mục repo.
 

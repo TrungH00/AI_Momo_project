@@ -51,7 +51,12 @@ def inbox(
     if duplicates_only:
         where.append("possible_duplicate = 1")
     if q:
-        where.append("(instr(casefold(description), casefold(:q)) > 0 OR instr(id, :q) > 0 OR instr(transaction_ref, :q) > 0)")
+        where.append("""(
+            instr(casefold(description), casefold(:q)) > 0
+            OR instr(casefold(source_ref), casefold(:q)) > 0
+            OR instr(casefold(transaction_ref), casefold(:q)) > 0
+            OR instr(id, casefold(:q)) > 0
+        )""")
         parameters["q"] = q
     filters = " WHERE " + " AND ".join(where) if where else ""
     total = connection.execute(RISK_QUERY + "SELECT count(*) FROM ranked" + filters, parameters).fetchone()[0]

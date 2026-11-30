@@ -98,6 +98,7 @@ class ReportNode(BaseModel):
     id: Identifier
     type: Literal["report"]
     source: Source
+    source_ref: str | None = None
 
 
 class EntityNode(BaseModel):
