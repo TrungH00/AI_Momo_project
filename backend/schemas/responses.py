@@ -3,6 +3,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field
 
 from backend.schemas.core import CaseOutcome, EntityKind, EntityRole, Identifier, Priority, ReportStatus, Source
+from backend.schemas.intelligence import ReportAnalysis, ReportCompleteness
 
 
 class Tracking(BaseModel):
@@ -81,6 +82,10 @@ class ReportDetail(ReportSummary):
     possible_duplicate_ids: list[Identifier]
     entities: list[EntityView]
     audit: list[AuditEvent]
+    analysis: ReportAnalysis | None = None
+    completeness: ReportCompleteness
+    submitted_amount_vnd: int | None = None
+    submitted_amount_known: bool = False
 
 
 class ReportPage(BaseModel):
@@ -133,6 +138,7 @@ class EvidenceLink(Link):
 class PatternSuggestion(Link):
     link_type: Literal["unconfirmed_similarity"]
     similarity: float | None
+    method: Literal["recorded", "embedding"] = "recorded"
 
 
 class RelationshipGraph(BaseModel):

@@ -8,6 +8,10 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from backend.services.case import case_detail
+from backend.services.inbox import report_detail
+
+
+EXCEL = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def add_sheet(book: Workbook, name: str, columns: tuple[str, ...], rows) -> None:
@@ -60,6 +64,33 @@ def export_case(connection: sqlite3.Connection, case_id: str, high_amount: int) 
     ), links)
     add_sheet(book, "Blacklist", ("kind", "normalized_value", "issuer", "entity_id", "created_at"), case["blacklist"])
     add_sheet(book, "Audit", ("created_at", "action", "actor", "report_id", "case_id", "details"), case["audit"])
+    return workbook_bytes(book)
+
+
+def export_report(connection: sqlite3.Connection, report_id: str, high_amount: int) -> bytes:
+    report = report_detail(connection, report_id, high_amount)
+    book = Workbook()
+    book.remove(book.active)
+    add_sheet(book, "Report", (
+        "id", "source", "source_ref", "origin_ref", "description", "transaction_ref",
+        "submitted_amount_vnd", "amount_vnd", "created_at", "status", "attachments",
+    ), [report])
+    analysis = report["analysis"] or {}
+    tactic = analysis.get("tactic") or {}
+    completeness = report["completeness"]
+    add_sheet(book, "Analysis", ("tactic", "quote", "attachment_id", "analyzed_at", "completeness", "missing"), [{
+        "tactic": tactic.get("label"), "quote": tactic.get("quote"), "attachment_id": tactic.get("attachment_id"),
+        "analyzed_at": analysis.get("analyzed_at"), "completeness": completeness["state"],
+        "missing": ", ".join(completeness["missing"]),
+    }])
+    add_sheet(book, "Entities", (
+        "kind", "role", "raw_value", "issuer", "quote", "attachment_id", "start_offset", "end_offset", "verified",
+    ), report["entities"])
+    add_sheet(book, "OCR", ("attachment_id", "status", "text"), analysis.get("images", []))
+    return workbook_bytes(book)
+
+
+def workbook_bytes(book: Workbook) -> bytes:
     with io.BytesIO() as buffer:
         book.save(buffer)
         return buffer.getvalue()

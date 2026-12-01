@@ -141,7 +141,7 @@ def verify_image(connection: sqlite3.Connection, report_id: str, entity_id: str,
     return entity_view(entity)
 
 
-def save_pattern_link(connection: sqlite3.Connection, pattern: PatternLink) -> str:
+def save_pattern_link(connection: sqlite3.Connection, pattern: PatternLink, *, method="recorded") -> str:
     left, right = sorted((pattern.report_id, pattern.related_report_id))
     if left == right:
         raise HTTPException(422, detail="Pattern matching needs two different reports.")
@@ -155,14 +155,21 @@ def save_pattern_link(connection: sqlite3.Connection, pattern: PatternLink) -> s
         raise HTTPException(422, detail="Pattern matching needs distinct reports.")
     row = connection.execute(
         """INSERT INTO report_links(
-               id, left_report_id, right_report_id, link_type, reason, similarity, created_at
-           ) VALUES (?, ?, ?, 'unconfirmed_similarity', ?, ?, ?)
+               id, left_report_id, right_report_id, link_type, reason, similarity, created_at, method
+           ) VALUES (?, ?, ?, 'unconfirmed_similarity', ?, ?, ?, ?)
            ON CONFLICT(left_report_id, right_report_id) WHERE link_type = 'unconfirmed_similarity'
-           DO UPDATE SET reason = excluded.reason, similarity = excluded.similarity
+           DO UPDATE SET reason = excluded.reason, similarity = excluded.similarity,
+                         method = excluded.method
+           WHERE excluded.method = 'recorded' OR report_links.method = 'embedding'
            RETURNING id""",
-        (record_id(), left, right, pattern.reason, pattern.similarity, utc_now()),
+        (record_id(), left, right, pattern.reason, pattern.similarity, utc_now(), method),
     ).fetchone()
-    return row["id"]
+    if row is not None:
+        return row["id"]
+    return connection.execute(
+        """SELECT id FROM report_links WHERE left_report_id = ? AND right_report_id = ?
+           AND link_type = 'unconfirmed_similarity'""", (left, right),
+    ).fetchone()["id"]
 
 
 def graph(connection: sqlite3.Connection, report_id: str) -> dict:
@@ -202,6 +209,7 @@ def graph(connection: sqlite3.Connection, report_id: str) -> dict:
                 "id": endpoint, "type": "report", "source": pair[f"{side}_source"], "source_ref": pair[f"{side}_ref"],
             }
         if pair["link_type"] == "unconfirmed_similarity":
+            link["method"] = pair["method"]
             edges[pair["id"]] = {
                 "id": pair["id"], "source": pair["left_report_id"], "target": pair["right_report_id"],
                 "type": "unconfirmed_similarity", "link_ids": [pair["id"]],

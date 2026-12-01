@@ -1,7 +1,7 @@
 import {
-  action, analysisView, caseDetail, caseList, caseRef, connectionDetails, dialogView, empty, esc,
-  formActions, hubView, icon, linksView, overviewCaption, overviewView, pages, ref, reportList, reportPicker,
-  reportText, statusTabs, statuses, subject,
+  action, analysisView, caseAnswerView, caseDetail, caseList, caseRef, connectionDetails, dialogView, esc,
+  formActions, graphPlot, hubView, icon, linksView, overviewCaption, overviewView, pages, ref, reportList,
+  reportPicker, reportText, sourceView, sources, statusTabs, statuses, subject,
 } from "./views.js";
 
 const screen = document.querySelector("#screen");
@@ -26,14 +26,16 @@ const messages = {
 
 let current = { name: "reports", id: "" };
 let navigationRequest, listRequest, chartRequest;
-let overview, listing, report, graph, caseRows, selectedCase;
+let overview, listing, report, graph, caseRows, selectedCase, caseComparison;
 let lastReport = "";
 let caseFilter = "";
 let selectedLink = "";
-let zoom = 1;
 let highlighting = true;
 let searchTimer, toastTimer, imageUrl;
 let formKey = "";
+let pendingAnalysis;
+let previewObserver;
+const previewUrls = [];
 
 function route() {
   const [name, id = ""] = location.hash.slice(1).split("/");
@@ -84,7 +86,7 @@ function navigation() {
   }).join("");
   const [label, graphic] = pages[current.name];
   title.innerHTML = `<span class="page-icon">${icon(graphic)}</span><h1>${label}</h1>`;
-  topActions.innerHTML = current.name === "reports"
+  topActions.innerHTML = current.name === "reports" && !current.id
     ? action("Tra cứu", "lookup", "search") + action("Gửi phản ánh", "send-report", "plus", "accent") : "";
   document.title = `${label} · FraudBridge AI`;
 }
@@ -103,8 +105,35 @@ function inboxUrl() {
 }
 
 function render(content) {
+  clearPreviews();
   screen.innerHTML = `<div class="screen-pane">${content}</div>`;
   screen.setAttribute("aria-busy", "false");
+  if (current.name === "reports" && current.id) loadPreviews(current.id, navigationRequest.signal);
+}
+
+function clearPreviews() {
+  previewObserver?.disconnect();
+  for (const url of previewUrls.splice(0)) URL.revokeObjectURL(url);
+}
+
+function loadPreviews(reportId, signal) {
+  const cards = screen.querySelectorAll(".attachment-preview");
+  if (!cards.length) return;
+  previewObserver = new IntersectionObserver((entries, observer) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      observer.unobserve(target);
+      const preview = target.querySelector("[data-preview]");
+      api(`${reportUrl(reportId)}/evidence/${preview.dataset.preview}?preview=1`, { blob: true, signal }).then((image) => {
+        if (!target.isConnected || signal.aborted) return;
+        const url = URL.createObjectURL(image);
+        previewUrls.push(url);
+        preview.src = url;
+        preview.hidden = false;
+      }).catch(() => {});
+    }
+  }, { rootMargin: "100px" });
+  for (const card of cards) previewObserver.observe(card);
 }
 
 async function renderPage(scroll = true) {
@@ -112,18 +141,24 @@ async function renderPage(scroll = true) {
   listRequest?.abort();
   chartRequest?.abort();
   clearTimeout(searchTimer);
+  clearPreviews();
   navigationRequest = new AbortController();
   const { signal } = navigationRequest;
   current = route();
   const { name, id } = current;
-  if (id && (name === "analysis" || name === "links")) lastReport = id;
+  if (id && name !== "cases") lastReport = id;
   navigation();
   screen.setAttribute("aria-busy", "true");
   screen.innerHTML = '<div class="loading" aria-label="Đang tải"><div class="skeleton"></div><div class="skeleton"></div></div>';
   if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
   try {
     let content;
-    if (name === "reports") {
+    if (name === "reports" && id) {
+      const item = await api(reportUrl(id), { signal });
+      if (signal.aborted) return;
+      report = item;
+      content = sourceView(report);
+    } else if (name === "reports") {
       const data = await Promise.all([api(`/api/workspace/overview?days=${hub.days}`, { signal }), api(inboxUrl(), { signal })]);
       if (signal.aborted) return;
       [overview, listing] = data;
@@ -135,19 +170,34 @@ async function renderPage(scroll = true) {
       const item = await api(reportUrl(id), { signal });
       if (signal.aborted) return;
       report = item;
+      if (pendingAnalysis?.id === id) {
+        const needsAnalysis = !report.analysis || report.analysis.images.length < report.attachments.length;
+        const refresh = pendingAnalysis.refresh;
+        pendingAnalysis = undefined;
+        if (report.status !== "resolved" && (needsAnalysis || refresh)) {
+          render(analysisView(report, highlighting, true));
+          try {
+            const analyzed = await api(`${reportUrl(id)}/analysis`, { method: "POST", signal });
+            if (signal.aborted) return;
+            report = analyzed;
+          } catch (error) {
+            if (signal.aborted) return;
+            showToast(error.message, true);
+          }
+        }
+      }
       content = analysisView(report, highlighting);
     } else if (name === "links") {
       const data = await Promise.all([api(reportUrl(id), { signal }), api(`${reportUrl(id)}/graph`, { signal })]);
       if (signal.aborted) return;
       [report, graph] = data;
       selectedLink = graph.links[0]?.id || "";
-      zoom = 1;
-      content = linksView(report, graph, selectedLink, zoom);
+      content = linksView(report, graph, selectedLink);
     } else if (id) {
-      const item = await api(caseUrl(id), { signal });
+      const data = await Promise.all([api(caseUrl(id), { signal }), api(`${caseUrl(id)}/comparison`, { signal })]);
       if (signal.aborted) return;
-      selectedCase = item;
-      content = caseDetail(item);
+      [selectedCase, caseComparison] = data;
+      content = caseDetail(selectedCase, caseComparison);
     } else {
       const data = await api("/api/cases?limit=100", { signal });
       if (signal.aborted) return;
@@ -221,6 +271,13 @@ function openDialog(label, body, kind = "") {
 function sendReport() {
   formKey = crypto.randomUUID();
   openDialog("Gửi phản ánh", `<form class="form" data-form="send-report">
+    <label class="field">Kênh gửi<select class="select" name="source" id="intake-source">${Object.entries(sources).map(
+      ([key, [label]]) => `<option value="${key}">${label}</option>`,
+    ).join("")}</select></label>
+    <div class="field-pair" id="import-fields" hidden>
+      <label class="field">Mã tại kênh<input class="input" name="source_ref" maxlength="160"></label>
+      <label class="field">Mã nguồn gốc<input class="input" name="origin_ref" maxlength="160" placeholder="Nếu là bản chuyển tiếp"></label>
+    </div>
     <label class="field">Nội dung<textarea name="description" required maxlength="12000"
       placeholder="Bạn đã gặp chuyện gì?"></textarea></label>
     <div class="field-pair">
@@ -256,37 +313,38 @@ function showTracking(item, sent = false) {
         ${formActions("Gửi ảnh")}
       </form>` : `<div class="dialog-actions">
         ${action("Sao chép mã", "copy-code", "copy")}
-        ${sent && item.id ? action("Mở Analysis", "open-analysis", "spark", "accent", item.id) : action("Xong", "close-dialog", "check", "accent")}
+        ${sent && item.id ? action("Mở phản ánh", "open-report", "file", "accent", item.id) : action("Xong", "close-dialog", "check", "accent")}
         </div>`}`);
 }
 
 function changeSelection(id) {
   if (!id || !graph.links.some((pair) => pair.id === id)) return;
   selectedLink = id;
+  document.querySelector("#connection-graph").innerHTML = graphPlot(report, graph, id);
   document.querySelector("#connection-details").innerHTML = connectionDetails(report, graph, id);
-  for (const control of document.querySelectorAll('[data-action="connection"]')) {
-    control.setAttribute("aria-pressed", String(control.dataset.id === id));
-  }
-  for (const edge of document.querySelectorAll(".graph-plot [data-links]")) {
-    edge.classList.toggle("active", edge.dataset.links.split(" ").includes(id));
-  }
 }
 
-async function openEvidence(id) {
-  const owner = report.id;
+async function openEvidence(id, owner = report.id, item = null) {
+  const page = current;
   const blob = await api(`${reportUrl(owner)}/evidence/${id}`, { blob: true });
-  if (current.name !== "analysis" || current.id !== owner) return;
+  if (current !== page) return;
   const url = URL.createObjectURL(blob);
-  openDialog("Ảnh bằng chứng", `<img class="evidence-image" src="${url}" alt="Ảnh bằng chứng trong phản ánh ${esc(ref(report))}">`, "evidence-dialog");
+  const verify = item && !item.verified && report.status !== "resolved"
+    ? action("Xác nhận đúng trên ảnh", "verify-image", "check", "accent", item.id) : "";
+  openDialog("Ảnh bằng chứng", `<img class="evidence-image" src="${url}" alt="Ảnh bằng chứng gốc">
+    ${item ? `<blockquote class="evidence-quote">${esc(item.quote)}</blockquote>` : ""}
+    ${verify ? `<div class="dialog-actions">${verify}</div>` : ""}`, "evidence-dialog");
   imageUrl = url;
 }
 
 async function focusEntity(id) {
   const item = report.entities.find((entity) => entity.id === id);
   if (!item) return;
-  document.querySelector("#entity-quote").textContent = `“${item.quote}”`;
+  const quote = document.querySelector("#entity-quote");
+  quote.textContent = `“${item.quote}”`;
+  quote.hidden = false;
   if (item.attachment_id) {
-    await openEvidence(item.attachment_id);
+    await openEvidence(item.attachment_id, report.id, item);
     return;
   }
   highlighting = true;
@@ -302,26 +360,39 @@ async function focusEntity(id) {
 
 async function newCase(otherId) {
   const parent = report;
-  const other = await api(reportUrl(otherId));
-  if (current.name !== "links" || current.id !== parent.id) return;
-  if (other.case_id || other.status === "resolved") {
-    showToast("Phản ánh liên quan đã được đưa vào hồ sơ.", true);
-    return;
-  }
+  const page = current;
+  const relationship = page.name === "links" ? graph : await api(`${reportUrl(parent.id)}/graph`);
+  const peers = new Set(relationship.links.filter((link) => link.link_type === "evidence_backed").map((link) =>
+    link.left_report_id === parent.id ? link.right_report_id : link.left_report_id));
+  const others = await Promise.all([...peers].slice(0, 20).map((id) => api(reportUrl(id))));
+  if (current !== page) return;
+  const eligible = others.filter((item) => !item.case_id && item.status !== "resolved");
   openDialog("Tạo hồ sơ", `<form class="form" data-form="create-case">
     <label class="field">Tên hồ sơ<input class="input" name="title" required maxlength="160" value="Rà soát ${esc(ref(parent))}"></label>
-    <input type="hidden" name="report_ids" value="${esc(parent.id)}"><input type="hidden" name="report_ids" value="${esc(otherId)}">
-    <p class="section-note">${esc(ref(parent))} · ${esc(ref(other))}</p>
+    <input type="hidden" name="report_ids" value="${esc(parent.id)}">
+    ${eligible.length ? `<fieldset class="choice-list"><legend>Phản ánh có bằng chứng chung với ${esc(ref(parent))}</legend>
+      ${eligible.map((item) => `<label class="check-choice">
+        <input type="checkbox" name="report_ids" value="${esc(item.id)}" ${item.id === otherId ? "checked" : ""}>
+        <span><strong>${esc(ref(item))}</strong> · ${esc(subject(item))}</span></label>`).join("")}
+    </fieldset>` : ""}
     ${formActions("Tạo hồ sơ")}
   </form>`);
 }
 
 function closeCase() {
+  const eligible = caseComparison.groups.flatMap((group) => {
+    if (group.role !== "suspect" || (group.kind === "bank_account" && !group.issuer)) return [];
+    const source = group.sources.find((item) => item.verified && item.entity_id);
+    return source ? [`<label class="check-choice"><input type="checkbox" name="blacklist_entity_ids" value="${esc(source.entity_id)}">
+      <span>${esc(group.value)}${group.issuer ? ` · ${esc(group.issuer)}` : ""}</span></label>`] : [];
+  });
   openDialog("Chốt hồ sơ", `<form class="form" data-form="close-case" data-id="${selectedCase.id}">
-    <label class="field">Kết luận<select class="select" name="outcome" required>
+    <label class="field">Kết luận<select class="select" name="outcome" id="case-outcome" required>
       <option value="inconclusive">Chưa đủ căn cứ</option><option value="no_fraud">Không phát hiện gian lận</option>
       <option value="confirmed_fraud">Xác nhận gian lận</option></select></label>
     <label class="field">Nội dung xử lý<textarea name="resolution" required maxlength="2000"></textarea></label>
+    ${eligible.length ? `<fieldset class="choice-list" id="blacklist-choices" hidden disabled>
+      <legend>Thêm vào danh sách theo dõi</legend>${eligible.join("")}</fieldset>` : ""}
     ${formActions("Chốt hồ sơ")}
   </form>`);
 }
@@ -341,7 +412,8 @@ const actions = {
   "send-report": sendReport,
   lookup: lookupDialog,
   "close-dialog": () => dialog.close(),
-  "open-analysis": (id) => { dialog.close(); location.hash = `analysis/${id}`; },
+  "open-report": (id) => { dialog.close(); location.hash = `reports/${id}`; },
+  "start-analysis": (id) => { pendingAnalysis = { id }; location.hash = `analysis/${id}`; },
   "copy-code": async () => {
     await navigator.clipboard.writeText(dialog.querySelector(".lookup-code").textContent);
     showToast("Đã sao chép mã tra cứu.");
@@ -371,7 +443,17 @@ const actions = {
   previous: () => { hub.offset = Math.max(0, hub.offset - LIMIT); refreshList(); },
   next: () => { hub.offset += LIMIT; refreshList(); },
   entity: focusEntity,
-  "open-image": openEvidence,
+  "open-image": (id) => openEvidence(id),
+  "proof-image": (value) => {
+    const [owner, id] = value.split("/");
+    return openEvidence(id, owner);
+  },
+  "verify-image": async (id) => {
+    await api(`${reportUrl(report.id)}/entities/${id}/verify-image`, { method: "POST" });
+    dialog.close();
+    showToast("Đã xác nhận đoạn trên ảnh.");
+    await renderPage(false);
+  },
   "request-evidence": () => openDialog("Yêu cầu bổ sung ảnh", `<form class="form" data-form="request-evidence" data-id="${report.id}">
     <label class="field">Lời nhắn cho khách<textarea name="message" required maxlength="600"
       placeholder="Ví dụ, vui lòng gửi ảnh tin nhắn có đường dẫn."></textarea></label>
@@ -382,17 +464,39 @@ const actions = {
     await renderPage(false);
   },
   extract: async () => {
-    const result = await api(`/api/workspace/reports/${report.id}/extract`, { method: "POST" });
-    showToast(result.items.length ? `Đã ghi ${result.items.length} định danh từ lời kể.` : "Chưa tìm thấy số điện thoại, tài khoản hoặc đường dẫn.");
+    pendingAnalysis = { id: report.id, refresh: true };
     await renderPage(false);
   },
-  connection: changeSelection,
-  "graph-reset": () => updateZoom(1),
-  "graph-out": () => updateZoom(Math.max(.7, zoom - .15)),
-  "graph-in": () => updateZoom(Math.min(1.45, zoom + .15)),
+  "find-similar": async (_, button) => {
+    const page = current;
+    const original = button.innerHTML;
+    button.textContent = "Đang đối chiếu…";
+    try {
+      const result = await api(`${reportUrl(report.id)}/similarities`, { method: "POST" });
+      if (current !== page) return;
+      graph = result;
+      const similar = graph.links.find((pair) => pair.method === "embedding");
+      selectedLink = similar?.id || graph.links[0]?.id || "";
+      render(linksView(report, graph, selectedLink));
+      showToast(similar ? "Đã tìm được gợi ý theo thủ đoạn." : "Chưa tìm được gợi ý phù hợp.");
+    } finally {
+      button.innerHTML = original;
+    }
+  },
   "case-filter": (id) => { caseFilter = id || ""; render(caseList(caseRows, caseFilter)); },
   "create-case": newCase,
   "close-case": closeCase,
+  "suggest-question": (question, button) => {
+    const form = button.closest("form");
+    form.elements.question.value = question;
+    form.requestSubmit();
+  },
+  "export-report": async () => {
+    const item = report;
+    const file = await api(`${reportUrl(item.id)}/export`, { blob: true });
+    download(file, `FraudBridge-report-${item.id.slice(0, 8)}.xlsx`);
+    showToast("Đã xuất phản ánh ra Excel.");
+  },
   export: async () => {
     const item = selectedCase;
     const file = await api(`${caseUrl(item.id)}/export`, { blob: true });
@@ -409,13 +513,12 @@ function setView(view) {
   document.querySelector("#report-list").innerHTML = reportList(listing, view);
 }
 
-function updateZoom(value) {
-  zoom = value;
-  document.querySelector("#graph-plot").style.setProperty("--zoom", zoom);
-}
-
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-action]");
+  if (!event.target.closest("a, button, input, select, textarea")) {
+    const row = event.target.closest("[data-report-id]");
+    if (row && !window.getSelection()?.toString()) location.hash = `reports/${row.dataset.reportId}`;
+  }
   if (!button || button.disabled) return;
   const handler = actions[button.dataset.action];
   if (!handler) return;
@@ -434,6 +537,16 @@ document.addEventListener("click", async (event) => {
 
 document.addEventListener("change", (event) => {
   const { id, value, checked } = event.target;
+  if (id === "connection-selector") changeSelection(value);
+  if (id === "intake-source") {
+    const importer = value !== "in_app";
+    document.querySelector("#import-fields").hidden = !importer;
+    event.target.form.elements.source_ref.required = importer;
+  }
+  if (id === "case-outcome") {
+    const choices = document.querySelector("#blacklist-choices");
+    if (choices) choices.hidden = choices.disabled = value !== "confirmed_fraud";
+  }
   if (id === "period") { hub.days = Number(value); refreshChart(); }
   if (id === "highlight") {
     highlighting = checked;
@@ -464,10 +577,13 @@ const forms = {
   "choose-report": (data) => { location.hash = `${current.name}/${data.get("report_id")}`; },
   "send-report": async (data) => {
     verifyFiles(data);
-    for (const key of ["amount_vnd", "transaction_ref"]) {
+    const imported = data.get("source") !== "in_app";
+    if (!imported) for (const key of ["source", "source_ref", "origin_ref"]) data.delete(key);
+    for (const key of ["amount_vnd", "transaction_ref", "origin_ref"]) {
       if (!data.get(key)?.trim()) data.delete(key);
     }
-    const item = await api("/api/customer/reports", { method: "POST", body: data, headers: { "Idempotency-Key": formKey } });
+    const endpoint = imported ? "/api/inbox/reports" : "/api/customer/reports";
+    const item = await api(endpoint, { method: "POST", body: data, headers: { "Idempotency-Key": formKey } });
     hub.offset = 0;
     showTracking(item, true);
     if (current.name === "reports") await renderPage(false);
@@ -488,8 +604,9 @@ const forms = {
     await renderPage(false);
   },
   "create-case": async (data) => {
+    const reports = data.getAll("report_ids");
     const item = await api("/api/cases", {
-      method: "POST", json: { title: data.get("title").trim(), report_ids: data.getAll("report_ids") },
+      method: "POST", json: { title: data.get("title").trim(), report_ids: reports },
     });
     dialog.close();
     showToast("Đã tạo hồ sơ.");
@@ -497,11 +614,26 @@ const forms = {
   },
   "close-case": async (data, id) => {
     await api(`${caseUrl(id)}/close`, {
-      method: "POST", json: { outcome: data.get("outcome"), resolution: data.get("resolution").trim() },
+      method: "POST", json: {
+        outcome: data.get("outcome"), resolution: data.get("resolution").trim(),
+        blacklist_entity_ids: data.getAll("blacklist_entity_ids"),
+      },
     });
     dialog.close();
     showToast("Đã chốt hồ sơ.");
     await renderPage(false);
+  },
+  "ask-case": async (data, id) => {
+    const answer = document.querySelector("#case-answer");
+    answer.hidden = false;
+    answer.textContent = "Đang tìm đoạn nguồn trong hồ sơ…";
+    try {
+      const result = await api(`${caseUrl(id)}/ask`, { method: "POST", json: { question: data.get("question").trim() } });
+      if (answer.isConnected) answer.innerHTML = caseAnswerView(result);
+    } catch (error) {
+      answer.hidden = true;
+      throw error;
+    }
   },
 };
 

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def utc_now() -> str:
@@ -31,9 +31,21 @@ class Database:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
                 raise RuntimeError(f"Unsupported database schema version: {version}")
-            if version < SCHEMA_VERSION:
+            if version < 2:
                 ddl = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
                 connection.executescript(ddl)
+        with self.session(write=True) as connection:
+            if connection.execute("PRAGMA user_version").fetchone()[0] < 3:
+                if not any(row["name"] == "analysis_json" for row in connection.execute("PRAGMA table_info(reports)")):
+                    connection.execute(
+                        "ALTER TABLE reports ADD COLUMN analysis_json TEXT CHECK (json_valid(analysis_json))"
+                    )
+                if not any(row["name"] == "method" for row in connection.execute("PRAGMA table_info(report_links)")):
+                    connection.execute(
+                        """ALTER TABLE report_links ADD COLUMN method TEXT NOT NULL DEFAULT 'recorded'
+                           CHECK (method IN ('recorded', 'embedding'))"""
+                    )
+                connection.execute("PRAGMA user_version = 3")
 
     @contextmanager
     def session(self, *, write: bool = False, snapshot: bool = False) -> Iterator[sqlite3.Connection]:

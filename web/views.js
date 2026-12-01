@@ -7,7 +7,6 @@ const icons = {
   chart: '<path d="M3 3v17h18M7 15l4-5 4 2 5-6"/>',
   pie: '<path d="M11 3a9 9 0 1 0 10 10H11z"/><path d="M14 3v7h7a8 8 0 0 0-7-7z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  minus: '<path d="M5 12h14"/>',
   search: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5"/>',
   filter: '<path d="M3 5h18l-7 8v5l-4 2v-7z"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.1 6M20 4v7h-7"/>',
@@ -23,7 +22,6 @@ const icons = {
   cross: '<path d="m6 6 12 12M18 6 6 18"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
-  fit: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="2"/>',
   download: '<path d="M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5"/>',
 };
 
@@ -53,10 +51,14 @@ const auditLabels = {
   report_received: "Tiếp nhận phản ánh", case_created: "Tạo hồ sơ", reports_grouped: "Gom phản ánh",
   case_closed: "Chốt hồ sơ", report_triaged: "Phân loại", entities_updated: "Lưu định danh",
   evidence_requested: "Yêu cầu bổ sung ảnh", evidence_submitted: "Nhận ảnh bổ sung", image_evidence_verified: "Xác minh ảnh",
+  report_analyzed: "Phân tích phản ánh",
 };
 const chars = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const dateTime = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh",
+});
+const receivedTime = new Intl.DateTimeFormat("vi-VN", {
+  day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh",
 });
 const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
 const numbers = new Intl.NumberFormat("vi-VN");
@@ -180,8 +182,8 @@ function reportTable(items) {
     <th scope="col">Ưu tiên</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead><tbody>
     ${items.map((report) => {
       const [status, tone] = statuses[report.status];
-      return `<tr>
-        <td><a href="#analysis/${esc(report.id)}" class="subject list-entry">${esc(subject(report))}</a>
+      return `<tr data-report-id="${esc(report.id)}">
+        <td><a href="#reports/${esc(report.id)}" class="subject list-entry">${esc(subject(report))}</a>
           <div class="report-meta"><span>${esc(ref(report))}</span>
           ${report.attachments.length ? `${icon("paperclip")}${report.attachments.length}` : ""}
           ${report.possible_duplicate ? '<span>· Có thể trùng</span>' : ""}</div></td>
@@ -189,19 +191,20 @@ function reportTable(items) {
           <time class="record-date numbers" datetime="${esc(report.created_at)}">${esc(date(report.created_at))}</time></td>
         <td>${badge(report.priority, priorities)}</td>
         <td><span class="queue-status ${tone}">${status}</span></td>
-        <td>${link("Phân tích", `#analysis/${report.id}`, "", "small queue-open")}</td></tr>`;
+        <td>${link("Mở", `#reports/${report.id}`, "", "small queue-open")}</td></tr>`;
     }).join("")}
     </tbody></table></div>`;
 }
 
 function reportCards(items) {
-  return `<div class="report-cards">${items.map((report, index) => `<article class="report-card" style="animation-delay:${index * 29}ms">
+  return `<div class="report-cards">${items.map((report, index) => `<a href="#reports/${esc(report.id)}" class="report-card"
+    style="animation-delay:${index * 29}ms">
     <div class="card-row"><span class="micro muted">${esc(ref(report))}</span>${badge(report.priority, priorities)}</div>
-    <a href="#analysis/${esc(report.id)}" class="card-title list-entry">${esc(subject(report))}</a>
+    <strong class="card-title">${esc(subject(report))}</strong>
     <p class="micro muted">${esc(sourceLabel(report.source))} · ${esc(date(report.created_at))}
       ${report.attachments.length ? ` · ${report.attachments.length} ảnh` : ""}</p>
-    <div class="card-row">${badge(report.status)}${link("Phân tích", `#analysis/${report.id}`, "", "small")}</div>
-    </article>`).join("")}</div>`;
+    <div class="card-row">${badge(report.status)}<span class="card-open">Mở phản ánh</span></div>
+    </a>`).join("")}</div>`;
 }
 
 export function reportList(data, view) {
@@ -263,6 +266,46 @@ function reportContext(report, extra) {
     </div>`;
 }
 
+function attachmentsView(report) {
+  if (!report.attachments.length) return '<p class="section-note">Chưa có ảnh đính kèm.</p>';
+  return `<div class="attachment-grid">${report.attachments.map((item, index) => `
+    <button class="attachment-preview" type="button" data-action="open-image" data-id="${esc(item.id)}">
+      <span class="attachment-frame">${icon("paperclip")}<img data-preview="${esc(item.id)}" alt="" hidden></span>
+      <span>Ảnh ${index + 1}</span>
+    </button>`).join("")}</div>`;
+}
+
+export function sourceView(report) {
+  const originalAmount = report.submitted_amount_known ? report.submitted_amount_vnd : report.amount_vnd;
+  return `${link("Hàng chờ phản ánh", "#reports", "left", "small ghost back")}
+    ${reportContext(report, action("Phân tích", "start-analysis", "spark", "accent", report.id))}
+    <div class="source-grid">
+      <section class="panel">
+        ${panelHead("Nội dung khách gửi", "file")}
+        <div class="panel-body"><div class="report-text">${esc(report.description)}</div>
+          <h3 class="subheading">Ảnh đính kèm</h3>${attachmentsView(report)}
+        </div>
+      </section>
+      <section class="panel">
+        ${panelHead("Thông tin tiếp nhận", "inbox")}
+        <div class="panel-body">
+          <dl class="source-fields">
+            <div><dt>Kênh gửi</dt><dd>${esc(sourceLabel(report.source))}</dd></div>
+            <div><dt>Thời điểm</dt><dd><time datetime="${esc(report.created_at)}">${esc(receivedTime.format(new Date(report.created_at)))}</time></dd></div>
+            ${report.source_ref ? `<div><dt>Mã tại kênh</dt><dd>${esc(report.source_ref)}</dd></div>` : ""}
+            ${report.origin_ref ? `<div><dt>Nguồn gốc</dt><dd>${esc(report.origin_ref)}</dd></div>` : ""}
+            <div><dt>Mã giao dịch</dt><dd>${esc(report.transaction_ref || "Chưa cung cấp")}</dd></div>
+            <div><dt>${report.submitted_amount_known ? "Số tiền khách gửi" : "Số tiền ghi nhận"}</dt>
+              <dd>${originalAmount == null ? "Chưa cung cấp" : esc(money(originalAmount))}</dd></div>
+            ${originalAmount !== report.amount_vnd ? `<div><dt>Số tiền đã cập nhật</dt><dd>${esc(money(report.amount_vnd))}</dd></div>` : ""}
+          </dl>
+          ${report.evidence_request ? `<p class="detail-message">${esc(report.evidence_request)}</p>` : ""}
+          ${report.case_id ? link("Mở hồ sơ xử lý", `#cases/${report.case_id}`, "folder", "small") : ""}
+        </div>
+      </section>
+    </div>`;
+}
+
 export function reportText(report, highlighting) {
   if (!highlighting) return esc(report.description);
   const text = [...report.description];
@@ -282,17 +325,23 @@ export function reportText(report, highlighting) {
   return output + esc(text.slice(position).join(""));
 }
 
-export function analysisView(report, highlighting) {
+export function analysisView(report, highlighting, analyzing = false) {
   const actions = [
     report.status === "received" ? action("Bắt đầu xử lý", "triage", "check") : "",
     report.status !== "resolved" ? action("Yêu cầu ảnh", "request-evidence", "paperclip") : "",
+    report.analysis ? action("Xuất Excel", "export-report", "download") : "",
     link("Xem liên kết", `#links/${report.id}`, "links", "primary"),
+    report.case_id ? link("Mở hồ sơ", `#cases/${report.case_id}`, "folder") :
+      report.status !== "resolved" ? action("Tạo hồ sơ", "create-case", "plus") : "",
   ].join("");
   const highlight = `<label class="switch"><input id="highlight" type="checkbox" ${highlighting ? "checked" : ""}>Tô dấu</label>`;
   const list = report.entities.map((item) => entityButton(item)).join("");
   const attachments = report.attachments.map((item, index) => action(`Ảnh ${index + 1}`, "open-image", "paperclip", "small attachment", item.id)).join("");
-  const extract = report.status === "resolved" ? "" : action("Trích xuất thử", "extract", "spark", "accent");
-  return `${link("Report Hub", "#reports", "left", "small ghost back")}
+  const analysis = report.analysis;
+  const missing = report.completeness.missing;
+  const extract = !analyzing && report.status !== "resolved"
+    ? action(analysis ? "Phân tích lại" : "Đọc lời kể và ảnh", "extract", "spark", "small") : "";
+  return `${link("Phản ánh gốc", `#reports/${report.id}`, "left", "small ghost back")}
     ${reportContext(report, actions)}
     <div class="analysis-grid">
       <section class="panel analysis-card">
@@ -306,11 +355,28 @@ export function analysisView(report, highlighting) {
         </div>
       </section>
       <section class="panel analysis-card">
-        ${panelHead("Định danh từ phản ánh", "spark", `<span class="badge neutral">${report.entities.length}</span>`)}
-        <div class="panel-body">
-          ${list ? `<div class="entity-list">${list}</div><p class="detail-message" id="entity-quote">
-            Chọn một định danh để mở đoạn nguồn hoặc ảnh.</p>` : `${empty("Chưa có định danh", "Bản demo có thể tìm số điện thoại, số tài khoản và đường dẫn trong lời kể.", "spark")}
-            ${extract ? `<div class="inline-actions">${extract}<span class="micro muted">Theo quy tắc</span></div>` : ""}`}
+        ${panelHead("Kết quả phân tích", "spark", extract)}
+        <div class="panel-body analysis-results">
+          ${analyzing ? `<p class="section-note" role="status">Đang đọc lời kể và ảnh…</p>` : ""}
+          ${analysis?.tactic ? `<div>
+            <p class="micro muted">Thủ đoạn gợi ý</p><strong>${esc(analysis.tactic.label)}</strong>
+            <blockquote class="evidence-quote">${esc(analysis.tactic.quote)}</blockquote>
+            ${analysis.tactic.attachment_id ? action("Mở ảnh nguồn", "open-image", "paperclip", "small", analysis.tactic.attachment_id) : ""}
+          </div>` : analysis ? '<p class="section-note">Chưa đủ dấu hiệu để gợi ý thủ đoạn.</p>' : ""}
+          ${missing.length ? `<p class="detail-message"><strong>Có thể bổ sung</strong> ${esc(missing.join(", "))}.</p>` :
+            '<p class="section-note"><span class="badge green">Đủ thông tin gửi ban đầu</span></p>'}
+          ${list ? `<div><h3 class="subheading">Định danh từ bằng chứng</h3><div class="entity-list">${list}</div>
+            <blockquote class="evidence-quote" id="entity-quote" hidden></blockquote></div>` :
+            analysis ? '<p class="section-note">Chưa tìm thấy số điện thoại, tài khoản hoặc đường dẫn.</p>' : ""}
+          ${analysis?.images.length ? `<details class="subsection">
+            <summary>Chữ đọc từ ảnh</summary>
+            ${analysis.images.map((image) => {
+              const index = report.attachments.findIndex((entry) => entry.id === image.attachment_id);
+              return `<div class="ocr-reading">
+                ${action(index < 0 ? "Ảnh nguồn" : `Ảnh ${index + 1}`, "open-image", "paperclip", "small", image.attachment_id)}
+                <p class="section-note">${esc(image.text || (image.status === "empty" ? "Chưa đọc được chữ." : "Chưa đọc ảnh. Kiểm tra bộ mô hình local rồi phân tích lại."))}</p>
+              </div>`;
+            }).join("")}</details>` : ""}
         </div>
       </section>
     </div>`;
@@ -335,85 +401,107 @@ export function reportPicker(items, page) {
     </div></section>`;
 }
 
-function graphPlot(report, graph, selection, zoom) {
-  const entities = graph.nodes.filter((node) => node.type === "entity").slice(0, 5);
-  const others = graph.nodes.filter((node) => node.type === "report" && node.id !== report.id).slice(0, 5);
-  const locations = new Map([[report.id, [50, 49]]]);
-  for (const [nodes, y] of [[entities, 17], [others, 79]]) {
-    nodes.forEach((node, index) => locations.set(node.id, [nodes.length === 1 ? 50 : 15 + index * 70 / (nodes.length - 1), y]));
-  }
-  const lines = graph.edges.map((edge) => {
-    const from = locations.get(edge.source), to = locations.get(edge.target);
-    const tone = edge.type === "unconfirmed_similarity" ? "similar" : "";
-    return from && to ? `<line class="${tone}${edge.link_ids.includes(selection) ? " active" : ""}" data-links="${esc(edge.link_ids.join(" "))}"
-      x1="${from[0]}" y1="${from[1]}" x2="${to[0]}" y2="${to[1]}"/>` : "";
-  }).join("");
-  return `<div class="graph-shell" aria-label="Đồ thị quan hệ" id="graph-shell">
-      <div class="graph-plot" id="graph-plot" style="--zoom:${zoom}">
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>
-      ${graph.nodes.filter((node) => locations.has(node.id)).map((node, index) => {
-        const [x, y] = locations.get(node.id);
-        const type = node.type === "report" ? "report" : node.kind;
-        const label = node.type === "report" ? ref(node) : node.kind === "url" ? node.value.split("/")[2] || node.value : node.value;
-        const linkId = graph.edges.find((edge) => edge.source === node.id || edge.target === node.id)?.link_ids?.[0];
-        return `<button type="button" class="graph-node ${esc(type)}${node.id === report.id ? " center" : ""}" title="${esc(label)}"
-          style="left:${x}%;top:${y}%;animation-delay:${index * 45}ms" aria-label="${esc(label)}"
-          aria-pressed="${Boolean(linkId && linkId === selection)}" data-action="${node.id === report.id ? "graph-reset" : "connection"}"
-          data-id="${esc(linkId || "")}">${icon(type === "report" ? "file" : type)}<span>${esc(label)}</span></button>`;
-      }).join("")}
-      </div>
-    </div>
-    <div class="graph-legend"><span><i></i> Có bằng chứng</span><span><i class="dashed"></i> Cần xác minh</span>
-      ${locations.size < graph.nodes.length ? `<span>${locations.size}/${graph.nodes.length} nút</span>` : ""}</div>`;
+function relatedId(report, pair) {
+  return pair.left_report_id === report.id ? pair.right_report_id : pair.left_report_id;
 }
 
-function connectionList(graph, report, selection) {
-  return graph.links.map((pair) => {
-    const related = pair.left_report_id === report.id ? pair.right_report_id : pair.left_report_id;
-    const node = graph.nodes.find((item) => item.id === related);
-    const exact = pair.link_type === "evidence_backed";
-    return `<button type="button" class="link-item" aria-pressed="${selection === pair.id}" data-action="connection" data-id="${esc(pair.id)}">
-      <span class="entity-icon ${esc(pair.evidence?.[0].kind || "report")}">${icon(pair.evidence?.[0].kind || "links")}</span>
-      <span class="grow"><strong>${esc(ref(node))}</strong><small>${exact ? esc(pair.evidence[0].raw_value) : "Gợi ý tương đồng"}</small></span>
-      <span class="badge ${exact ? "green" : "violet"}">${exact ? "Có bằng chứng" : "Cần xác minh"}</span></button>`;
-  }).join("");
+function connections(graph) {
+  const exact = new Map();
+  const pairs = [];
+  for (const pair of graph.links) {
+    if (!pair.evidence) {
+      pairs.push(pair);
+      continue;
+    }
+    const [item] = pair.evidence;
+    const key = JSON.stringify([pair.left_report_id, pair.right_report_id, item.kind, item.normalized_value, item.issuer]);
+    if (!exact.has(key)) {
+      const group = { ...pair, evidence: new Map() };
+      exact.set(key, group);
+      pairs.push(group);
+    }
+    for (const source of pair.evidence) exact.get(key).evidence.set(source.id, source);
+  }
+  return pairs.map((pair) => pair.evidence ? { ...pair, evidence: [...pair.evidence.values()] } : pair);
+}
+
+export function graphPlot(report, graph, selection) {
+  const pair = connections(graph).find((item) => item.id === selection);
+  if (!pair) return empty("Chưa có cặp liên kết", "Có thể tìm phản ánh khác theo thủ đoạn.", "links");
+  const suspect = pair.evidence?.[0];
+  const related = graph.nodes.find((node) => node.id === relatedId(report, pair));
+  return `<div class="connection-path ${suspect ? "matched" : "similar"}" aria-label="Đối chiếu hai phản ánh">
+    <a class="connection-node" href="#reports/${esc(report.id)}">
+      ${icon("file")}<small>Phản ánh đang xem</small><strong>${esc(ref(report))}</strong>
+    </a>
+    <i aria-hidden="true"></i>
+    <div class="connection-node link-center">
+      ${icon(suspect?.kind || "spark")}
+      <small>${suspect ? esc([kinds[suspect.kind], suspect.issuer].filter(Boolean).join(" · ")) : "Thủ đoạn tương đồng"}</small>
+      <strong>${suspect ? esc(suspect.normalized_value) : "Cần xác minh"}</strong>
+    </div>
+    <i aria-hidden="true"></i>
+    <a class="connection-node" href="#reports/${esc(related.id)}">
+      ${icon("file")}<small>Phản ánh liên quan</small><strong>${esc(ref(related))}</strong>
+    </a>
+  </div>`;
+}
+
+function citation(source) {
+  return `<article class="citation">
+    <div class="citation-head">
+      <a class="evidence-label" href="#reports/${esc(source.report_id)}">${esc(source.report_ref || ref({ id: source.report_id }))}</a>
+      ${source.attachment_id ? action("Xem ảnh gốc", "proof-image", "paperclip", "small ghost", `${source.report_id}/${source.attachment_id}`) : ""}
+    </div>
+    <blockquote class="evidence-quote">${esc(source.quote)}</blockquote>
+  </article>`;
 }
 
 export function connectionDetails(report, graph, selection) {
-  const pair = graph.links.find((item) => item.id === selection);
+  const pair = connections(graph).find((item) => item.id === selection);
   if (!pair) return empty("Chưa có liên kết", "Đồ thị cập nhật khi có định danh khớp giữa các phản ánh.", "links");
   const exact = pair.link_type === "evidence_backed";
-  const related = pair.left_report_id === report.id ? pair.right_report_id : pair.left_report_id;
+  const related = relatedId(report, pair);
   const nodes = new Map(graph.nodes.map((node) => [node.id, node]));
-  const reason = exact ? `Cùng ${kinds[pair.evidence[0].kind].toLocaleLowerCase("vi")} trong hai nguồn độc lập.` : pair.reason;
+  const evidence = [...(pair.evidence || [])].sort((a, b) => Number(b.report_id === report.id) - Number(a.report_id === report.id));
+  const reason = exact ? `Cùng ${kinds[evidence[0].kind].toLocaleLowerCase("vi")} của đối tượng nghi vấn trong hai phản ánh độc lập.` : pair.reason;
+  const mainEvidence = [evidence.find((item) => item.report_id === report.id), evidence.find((item) => item.report_id === related)].filter(Boolean);
+  const extraEvidence = evidence.filter((item) => !mainEvidence.includes(item));
+  const sources = (items) => items.map((item) => citation({ ...item, report_ref: ref(nodes.get(item.report_id)) })).join("");
   return `<div><span class="badge ${exact ? "green" : "violet"}">${exact ? "Có bằng chứng" : "Cần xác minh"}</span></div>
     <p class="section-note">${esc(reason)}</p>
-    ${exact ? `<div>${pair.evidence.map((item) => `<a class="evidence-label" href="#analysis/${esc(item.report_id)}">${esc(ref(nodes.get(item.report_id)))}</a>
-      <blockquote class="evidence-quote">${esc(item.quote)}</blockquote>`).join("")}</div>` : ""}
+    ${exact ? `<div class="citation-list">${sources(mainEvidence)}</div>` : ""}
+    ${extraEvidence.length ? `<details class="subsection"><summary>Xem thêm nguồn</summary><div class="citation-list">${sources(extraEvidence)}</div></details>` : ""}
     <div class="inline-actions">
-      ${link("Mở phản ánh", `#analysis/${related}`, "file", "small")}
+      ${link("Mở phản ánh liên quan", `#reports/${related}`, "file", "small")}
       ${report.case_id ? link("Mở hồ sơ", `#cases/${report.case_id}`, "folder", "small primary") :
         exact && report.status !== "resolved" ? action("Tạo hồ sơ", "create-case", "plus", "small accent", related) : ""}
     </div>`;
 }
 
-export function linksView(report, graph, selection, zoom) {
-  const graphActions = `<div class="tool-group">
-    ${iconAction("Vừa khung", "graph-reset", "fit")}${iconAction("Thu nhỏ", "graph-out", "minus")}
-    ${iconAction("Phóng to", "graph-in", "plus")}</div>`;
+export function linksView(report, graph, selection) {
+  const options = connections(graph).map((pair) => {
+    const other = graph.nodes.find((node) => node.id === relatedId(report, pair));
+    const label = pair.evidence ? kinds[pair.evidence[0].kind] : "Tương đồng thủ đoạn";
+    return `<option value="${esc(pair.id)}" ${pair.id === selection ? "selected" : ""}>${esc(ref(other))} · ${esc(label)}</option>`;
+  }).join("");
+  const find = report.status !== "resolved" ? action("Tìm theo thủ đoạn", "find-similar", "search", "small") : "";
   return `${link("AI Analysis", `#analysis/${report.id}`, "left", "small ghost back")}
     ${reportContext(report, "")}
     <div class="links-grid">
       <section class="panel">
-        ${panelHead("Đồ thị quan hệ", "links", graphActions)}${graphPlot(report, graph, selection, zoom)}
+        ${panelHead("Đồ thị quan hệ", "links", find)}
+        <div class="panel-body">
+          ${options ? `<label class="field graph-select">Cặp đang xem
+            <select class="select" id="connection-selector">${options}</select></label>` : ""}
+          <div id="connection-graph">${graphPlot(report, graph, selection)}</div>
+          <div class="graph-legend"><span><i></i> Có bằng chứng</span><span><i class="dashed"></i> Cần xác minh</span></div>
+        </div>
       </section>
       <section class="panel link-details">${panelHead("Chi tiết liên kết", "file")}
         <div class="panel-body" id="connection-details">${connectionDetails(report, graph, selection)}</div>
       </section>
-    </div>
-    ${graph.links.length ? `<section class="panel">${panelHead("Liên kết từ phản ánh này", "list",
-      `<span class="badge neutral numbers">${graph.links.length}</span>`)}
-      <div class="related-list">${connectionList(graph, report, selection)}</div></section>` : ""}`;
+    </div>`;
 }
 
 export function caseList(cases, active) {
@@ -433,7 +521,26 @@ export function caseList(cases, active) {
     </section>`;
 }
 
-export function caseDetail(item) {
+function comparisonTable(groups) {
+  const labels = { shared: ["Có bằng chứng chung", "green"], different: ["Xem riêng", "neutral"], review: ["Chờ xác minh", "amber"] };
+  return `<div class="table-scroll"><table class="table comparison-table" aria-label="Đối chiếu bằng chứng">
+    <thead><tr><th scope="col">Định danh</th><th scope="col">Đối chiếu</th><th scope="col">Đoạn nguồn</th></tr></thead>
+    <tbody>${groups.map((group) => `<tr>
+      <td><strong>${esc(group.value)}</strong>
+        <small>${esc([kinds[group.kind], group.issuer, roles[group.role]].filter(Boolean).join(" · "))}</small></td>
+      <td>${badge(group.state, labels)}</td>
+      <td><details class="comparison-sources"><summary>Xem nguồn</summary>
+        <div class="citation-list">${group.sources.map(citation).join("")}</div>
+      </details></td></tr>`).join("")}</tbody></table></div>`;
+}
+
+export function caseAnswerView(result) {
+  return `<p>${esc(result.answer)}</p>
+    ${result.sources.length ? `<div class="citation-list">${result.sources.map(citation).join("")}</div>` : ""}`;
+}
+
+export function caseDetail(item, comparison) {
+  const groups = comparison.groups;
   return `${link("Tất cả hồ sơ", "#cases", "left", "small ghost back")}
     <div class="panel context-bar">
       <div><div class="context-meta"><span class="badge neutral">${caseRef(item)}</span>${badge(item.status, caseStatuses)}
@@ -443,20 +550,48 @@ export function caseDetail(item) {
     </div>
     <div class="case-detail-grid">
       <section class="panel">
-        ${panelHead("Phản ánh trong hồ sơ", "inbox", `<span class="badge neutral numbers">${item.reports.length}</span>`)}
+        ${panelHead("Đối chiếu bằng chứng", "links")}
+        <div class="panel-body">
+          ${groups.length ? comparisonTable(groups.slice(0, 5)) :
+            '<p class="section-note">Chưa có định danh để đối chiếu. Mở một phản ánh và phân tích lời kể, ảnh.</p>'}
+          ${groups.length > 5 ? `<details class="subsection"><summary>Xem thêm định danh</summary>
+            ${comparisonTable(groups.slice(5))}</details>` : ""}
+        </div>
+      </section>
+      <section class="panel">
+        ${panelHead("Hỏi hồ sơ", "spark")}
+        <div class="panel-body">
+          <form class="form ask-form" data-form="ask-case" data-id="${esc(item.id)}">
+            <label class="field">Câu hỏi<input class="input" name="question" required minlength="3" maxlength="400"
+              placeholder="Hai phản ánh có điểm chung nào?"></label>
+            <div class="inline-actions">
+              ${action("Điểm chung", "suggest-question", "", "small", "Các phản ánh có điểm chung nào?")}
+              ${action("Cần bổ sung", "suggest-question", "", "small", "Hồ sơ còn thiếu thông tin gì?")}
+              <button class="button primary small" type="submit">Hỏi</button>
+            </div>
+            <p class="form-error" role="alert" hidden></p>
+          </form>
+          <div id="case-answer" class="case-answer" aria-live="polite" hidden></div>
+        </div>
+      </section>
+    </div>
+    <div class="case-detail-grid">
+      <section class="panel">
+        ${panelHead("Phản ánh trong hồ sơ", "inbox")}
         <div class="panel-body">${item.reports.map((report) =>
-          `<a href="#analysis/${esc(report.id)}" class="member"><span class="entity-icon report">${icon("file")}</span>
+          `<a href="#reports/${esc(report.id)}" class="member"><span class="entity-icon report">${icon("file")}</span>
             <span class="grow"><strong>${esc(subject(report))}</strong><small>${esc(ref(report))} · ${esc(sourceLabel(report.source))}</small></span>
             ${badge(report.priority, priorities)}</a>`).join("")}
           ${item.resolution ? `<div class="detail-message"><strong>${esc(outcomes[item.outcome])}</strong><br>${esc(item.resolution)}</div>` : ""}
         </div>
       </section>
-      <section class="panel">${panelHead("Nhật ký xử lý", "clock")}
+      <details class="panel case-audit">
+        <summary>${icon("clock")}Nhật ký xử lý</summary>
         <div class="panel-body"><ol class="timeline">${[...item.audit].reverse().slice(0, 7).map((event) => `<li>
           ${esc(auditLabels[event.action] || event.action)}<small>${esc(date(event.created_at))}
             · ${event.actor === "demo_seed" ? "Dữ liệu mẫu" : event.actor === "customer" ? "Khách hàng" : "Đội ngũ MoMo"}</small>
           </li>`).join("")}</ol></div>
-      </section>
+      </details>
     </div>`;
 }
 

@@ -81,7 +81,8 @@ def submit(
                     json.dumps([asdict(item.attachment) for item in images]), now, now,
                 ),
             ).fetchone()
-            audit(connection, "report_received", actor, report_id=report_id, details={"source": source})
+            audit(connection, "report_received", actor, report_id=report_id,
+                  details={"source": source, "amount_vnd": report.amount_vnd})
         created = True
         return {"id": row["id"], **customer_view(row)}, True
     finally:

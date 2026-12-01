@@ -4,9 +4,9 @@
 
 Nhóm mình xây FraudBridge để gom phản ánh nghi gian lận từ nhiều kênh vào một hàng chờ. Khách gửi lời kể và có thể đính kèm thông tin giao dịch, ảnh bằng chứng. Mã tra cứu giúp khách biết phản ánh đang ở bước nào và gửi thêm ảnh khi MoMo yêu cầu.
 
-Trong hàng chờ, hệ thống đánh dấu các báo cáo có thể trùng và xếp ưu tiên theo độ cấp bách, số tiền và dấu hiệu khớp danh sách theo dõi. FraudBridge đối chiếu số điện thoại, số tài khoản và đường dẫn giữa các phản ánh. Chẳng hạn, hai lời kể độc lập cùng ghi lại số của một người gọi đáng ngờ có thể được gợi ý xem cùng, kèm đoạn trích hoặc ảnh từ cả hai phía.
+Đội ngũ mở phản ánh để đọc lời kể, xem giao dịch và ảnh gốc. Khi chọn **Phân tích**, FraudBridge đọc chữ từ ảnh, trích số điện thoại, số tài khoản và đường dẫn, rồi hiển thị vai trò cùng nguồn của từng chi tiết. Định danh đọc từ ảnh chờ nhân viên mở ảnh gốc và xác nhận.
 
-Nhân viên MoMo mở lại bằng chứng, gom các phản ánh liên quan thành hồ sơ và ghi kết luận. Khách có thể tra cứu trạng thái mới. Đội ngũ xem lại được ai đã xử lý và xuất hồ sơ ra Excel để bàn giao.
+**Link Intelligence** phân biệt liên kết có bằng chứng ở hai phản ánh với gợi ý tương đồng thủ đoạn cần rà soát. Trong **Case Workspace**, nhân viên đối chiếu các điểm chung và thông tin riêng, hỏi theo hồ sơ để mở lại đoạn nguồn, rồi ghi kết luận và xuất Excel. Khách tra cứu được trạng thái mới.
 
 ## Thực thể và thuộc tính
 
@@ -30,15 +30,20 @@ Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy đư�
 <details>
 <summary>Chạy web demo</summary>
 
-Tại thư mục repo, dùng môi trường Python đã cài các thư viện trong `requirements.txt`.
+Tại thư mục repo, dùng môi trường Python đã cài các thư viện trong `requirements.txt`. Chuẩn bị bộ đọc ảnh tiếng Việt và mô hình tìm tương đồng một lần trước khi chạy.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-ai.txt
+.\.venv\Scripts\python.exe -m backend.models.local
+```
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn backend.demo:create_demo --factory --host 127.0.0.1 --port 8000
 ```
 
-Mở Report Hub và chọn **Phân tích** ở phản ánh `FB-1048`. Chọn **Xem liên kết** để mở đồ thị hoặc **Case Workspace** để duyệt danh sách hồ sơ. [Mở web](http://127.0.0.1:8000)
+Mở `FB-1048` trong **Report Hub** để xem phản ánh gốc, rồi chọn **Phân tích → Xem liên kết**. Chọn một cặp có bằng chứng để xem đoạn nguồn hai phía hoặc bấm **Tìm theo thủ đoạn** để xem gợi ý cần xác minh. Từ liên kết có bằng chứng, chọn **Tạo hồ sơ** để thử bảng đối chiếu và hỏi theo hồ sơ. [Mở web](http://127.0.0.1:8000)
 
-Dữ liệu mẫu được lưu riêng tại `data/web-demo/`. Bản thử trích xuất định danh từ lời kể theo quy tắc.
+Dữ liệu mẫu nằm ở `data/web-demo/`. Bộ đọc ảnh Tesseract và mô hình ngữ nghĩa multilingual E5 chạy trên máy, với tệp mô hình ở `data/models/`. Copilot truy xuất các đoạn trong hồ sơ để trả lời kèm nguồn.
 
 </details>
 
@@ -75,10 +80,15 @@ Dùng khóa vừa hiện trong **Authorize** để thử API của đội ngũ M
 | `GET /api/inbox/reports` | Lọc hàng chờ. |
 | `PATCH /api/inbox/reports/{report_id}/triage` | Đánh dấu cấp bách hoặc điều chỉnh số tiền. |
 | `POST /api/inbox/reports/{report_id}/request-evidence` | Yêu cầu khách bổ sung ảnh. |
+| `POST /api/inbox/reports/{report_id}/analysis` | Đọc lời kể và ảnh, lưu định danh và đoạn nguồn. |
 | `PUT /api/inbox/reports/{report_id}/entities` | Ghi định danh và nguồn bằng chứng. |
 | `POST /api/inbox/reports/{report_id}/entities/{entity_id}/verify-image` | Xác nhận định danh đọc từ ảnh. |
 | `GET /api/inbox/reports/{report_id}/graph` | Xem liên kết và căn cứ từ mỗi phản ánh. |
+| `POST /api/inbox/reports/{report_id}/similarities` | Tìm phản ánh có thủ đoạn tương đồng để rà soát. |
+| `GET /api/inbox/reports/{report_id}/export` | Tải phản ánh và kết quả phân tích ra Excel. |
 | `POST /api/cases` | Gom phản ánh vào hồ sơ. |
+| `GET /api/cases/{case_id}/comparison` | Đối chiếu định danh và nguồn trong hồ sơ. |
+| `POST /api/cases/{case_id}/ask` | Hỏi theo dữ liệu hồ sơ và lấy đoạn nguồn. |
 | `POST /api/cases/{case_id}/close` | Ghi kết luận. Có thể chọn định danh đã kiểm tra vào Blacklist khi kết luận `confirmed_fraud`. |
 | `GET /api/cases/{case_id}/export` | Tải hồ sơ Excel. |
 

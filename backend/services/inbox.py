@@ -78,6 +78,11 @@ def inbox(
     return items, total
 
 
+def missing_fields(transaction_ref: str | None, amount_vnd: int | None, has_images: bool) -> list[str]:
+    fields = ((transaction_ref, "mã giao dịch"), (amount_vnd is not None, "số tiền"), (has_images, "ảnh bằng chứng"))
+    return [name for present, name in fields if not present]
+
+
 def report_detail(connection: sqlite3.Connection, report_id: str, high_amount: int) -> dict:
     items, _ = inbox(connection, high_amount, report_id=report_id, limit=1)
     if not items:
@@ -89,20 +94,26 @@ def report_detail(connection: sqlite3.Connection, report_id: str, high_amount: i
            ORDER BY d.created_at, d.id LIMIT 100""",
         {"id": report_id},
     )
+    events = [
+        {**dict(event), "details": json.loads(event["details"])}
+        for event in connection.execute("SELECT * FROM audit_logs WHERE report_id = ? ORDER BY id", (report_id,))
+    ]
+    receipt = next((event["details"] for event in events if event["action"] == "report_received"), {})
+    item = items[0]
+    missing = missing_fields(item["transaction_ref"], item["amount_vnd"], bool(item["attachments"]))
     return {
-        **items[0],
+        **item,
+        "analysis": json.loads(get_report(connection, report_id)["analysis_json"] or "null"),
+        "completeness": {"state": "needs_info" if missing else "ready", "missing": missing},
+        "submitted_amount_vnd": receipt.get("amount_vnd"),
+        "submitted_amount_known": "amount_vnd" in receipt,
         "possible_duplicate_ids": [item["id"] for item in duplicates],
         "entities": [
             entity_view(entity) for entity in connection.execute(
                 "SELECT * FROM entities WHERE report_id = ? ORDER BY id", (report_id,)
             )
         ],
-        "audit": [
-            {**dict(event), "details": json.loads(event["details"])}
-            for event in connection.execute(
-                "SELECT * FROM audit_logs WHERE report_id = ? ORDER BY id", (report_id,)
-            )
-        ],
+        "audit": events,
     }
 
 

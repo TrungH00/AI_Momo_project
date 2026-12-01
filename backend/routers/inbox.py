@@ -1,17 +1,21 @@
+import io
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
+from PIL import Image, ImageOps
 
 from backend.core.dependencies import Staff
 from backend.core.storage import read_images, stream_evidence
+from backend.models.local import ModelUnavailable
 from backend.models.records import attachments
 from backend.routers.customer import AmountVnd, ReportText, RequestKey, TransactionRef, report_form
 from backend.schemas.core import (
     EntitiesInput, Identifier, Priority, Reference, ReportStatus, RequestEvidence, Source, TriageInput,
 )
 from backend.schemas.responses import EntityList, EntityView, RelationshipGraph, ReportDetail, ReportPage, Submitted
-from backend.services import inbox, matching
+from backend.services import inbox, intelligence, matching
+from backend.services.export import EXCEL, export_report
 from backend.services.intake import idempotency_key, submit
 
 
@@ -83,15 +87,24 @@ def request_evidence(request: Request, report_id: Identifier, payload: RequestEv
         for media_type in ("image/jpeg", "image/png", "image/webp")
     }}},
 )
-def image(request: Request, report_id: Identifier, attachment_id: Identifier, actor: Staff):
+def image(request: Request, report_id: Identifier, attachment_id: Identifier, actor: Staff, preview: bool = False):
     state = request.app.state
     with state.database.session() as connection:
         report = inbox.get_report(connection, report_id)
         item = next((entry for entry in attachments(report) if entry.id == attachment_id), None)
     if item is None:
         raise HTTPException(404, detail="Evidence image not found.")
+    content = stream_evidence(state.storage, attachment_id)
+    if preview:
+        with Image.open(io.BytesIO(b"".join(content))) as original, io.BytesIO() as output:
+            thumbnail = ImageOps.exif_transpose(original).convert("RGB")
+            thumbnail.thumbnail((360, 240), Image.Resampling.LANCZOS)
+            thumbnail.save(output, format="JPEG", quality=82)
+            return Response(output.getvalue(), media_type="image/jpeg", headers={
+                "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+            })
     return StreamingResponse(
-        stream_evidence(state.storage, attachment_id), media_type=item.media_type,
+        content, media_type=item.media_type,
         headers={"Content-Length": str(item.size), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
 
@@ -112,3 +125,28 @@ def verify_image(request: Request, report_id: Identifier, entity_id: Identifier,
 def relationship_graph(request: Request, report_id: Identifier, actor: Staff):
     with request.app.state.database.session(snapshot=True) as connection:
         return matching.graph(connection, report_id)
+
+
+@router.post("/reports/{report_id}/analysis", response_model=ReportDetail)
+def analyze(request: Request, report_id: Identifier, actor: Staff):
+    state = request.app.state
+    return intelligence.analyze_report(state.database, state.storage, report_id, actor, state.settings.high_amount_vnd)
+
+
+@router.post("/reports/{report_id}/similarities", response_model=RelationshipGraph)
+def similar(request: Request, report_id: Identifier, actor: Staff):
+    try:
+        return intelligence.similar_reports(request.app.state.database, report_id)
+    except ModelUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@router.get("/reports/{report_id}/export", response_class=Response)
+def download_report(request: Request, report_id: Identifier, actor: Staff):
+    state = request.app.state
+    with state.database.session(snapshot=True) as connection:
+        content = export_report(connection, report_id, state.settings.high_amount_vnd)
+    return Response(content, media_type=EXCEL, headers={
+        "Content-Disposition": f'attachment; filename="fraudbridge-report-{report_id}.xlsx"',
+        "Cache-Control": "no-store",
+    })

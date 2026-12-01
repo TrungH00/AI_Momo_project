@@ -4,13 +4,13 @@ from fastapi import APIRouter, Query, Request, Response
 
 from backend.core.dependencies import Staff
 from backend.schemas.core import CaseInput, CaseMembers, CloseCase, Identifier
+from backend.schemas.intelligence import CaseAnswer, CaseComparison, CaseQuestion
 from backend.schemas.responses import CaseDetail, CasePage
-from backend.services import case
-from backend.services.export import export_case
+from backend.services import case, case_review
+from backend.services.export import EXCEL, export_case
 
 
 router = APIRouter(prefix="/api/cases", tags=["Cases"])
-EXCEL = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @router.get("", response_model=CasePage)
@@ -39,6 +39,17 @@ def case_detail(request: Request, case_id: Identifier, actor: Staff):
     state = request.app.state
     with state.database.session(snapshot=True) as connection:
         return case.case_detail(connection, case_id, state.settings.high_amount_vnd)
+
+
+@router.get("/{case_id}/comparison", response_model=CaseComparison)
+def compare(request: Request, case_id: Identifier, actor: Staff):
+    with request.app.state.database.session(snapshot=True) as connection:
+        return case_review.comparison(connection, case_id)
+
+
+@router.post("/{case_id}/ask", response_model=CaseAnswer)
+def ask(request: Request, case_id: Identifier, payload: CaseQuestion, actor: Staff):
+    return case_review.answer_case(request.app.state.database, case_id, payload.question)
 
 
 @router.put("/{case_id}/reports", response_model=CaseDetail)

@@ -11,10 +11,11 @@ from fastapi.staticfiles import StaticFiles
 from backend.app import create_app
 from backend.core.dependencies import staff_actor
 from backend.core.settings import Settings
-from backend.demo_data import extract_identifiers, seed_demo
+from backend.demo_data import seed_demo
 from backend.schemas.core import Identifier
 from backend.schemas.responses import EntityList
 from backend.services.inbox import get_report
+from backend.services.intelligence import extract_identifiers
 from backend.services.matching import replace_entities
 
 

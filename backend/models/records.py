@@ -43,6 +43,7 @@ def report_view(row: sqlite3.Row) -> dict:
     data.pop("dedup_key", None)
     data.pop("request_digest", None)
     data.pop("duplicate_digest", None)
+    data.pop("analysis_json", None)
     data["attachments"] = [item.public() for item in attachments(row)]
     data["urgent"] = bool(data["urgent"])
     return data

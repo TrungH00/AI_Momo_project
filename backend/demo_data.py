@@ -1,66 +1,21 @@
 import hashlib
 import io
-import re
 from datetime import UTC, datetime, timedelta
 
-from fastapi import HTTPException
 from PIL import Image, ImageDraw, ImageFont
 
 from backend.core.database import Database
 from backend.core.storage import ImageUpload, Storage
 from backend.models.records import Attachment, record_id
-from backend.schemas.core import CloseCase, EntityInput, PatternLink, ReportInput
+from backend.schemas.core import CloseCase, ReportInput
 from backend.services.case import close_case, create_case
 from backend.services.inbox import request_evidence, triage
+from backend.services.intelligence import extract_identifiers
 from backend.services.intake import submit
-from backend.services.matching import normalize, replace_entities, save_pattern_link
+from backend.services.matching import replace_entities
 
 
 SEED_ACTOR = "demo_seed"
-PHONE = r"(?:\+84[ .-]?|0)[1-9](?:[ .-]?[0-9]){8,9}(?![0-9])"
-RULES = (
-    ("url", re.compile(r"(?:(?P<role>Link được gửi)\s*:\s*)?(?P<value>https?://[^\s<>]+)", re.I)),
-    (
-        "bank_account",
-        re.compile(r"\b(?:STK|Số tài khoản)(?P<role> nghi vấn)?\s+(?P<issuer>[A-Z][A-Z0-9-]{1,19})\s*:\s*(?P<value>[0-9]{5,24})\b", re.I),
-    ),
-    (
-        "phone",
-        re.compile(rf"(?:(?P<role>Số người gọi|Tổng đài|Số của tôi)\s*:\s*)?(?<![\w+])(?P<value>{PHONE})", re.I),
-    ),
-)
-ROLES = {
-    "số người gọi": "suspect", "tổng đài": "hotline", "số của tôi": "victim",
-    "link được gửi": "suspect", "nghi vấn": "suspect",
-}
-
-
-def extract_identifiers(text: str) -> list[EntityInput]:
-    items = []
-    spans = []
-    for kind, pattern in RULES:
-        for found in pattern.finditer(text):
-            raw = found["value"].rstrip(".,!?;)]}")
-            start, end = found.start(), found.start("value") + len(raw)
-            if any(start < previous_end and previous_start < end for previous_start, previous_end in spans):
-                continue
-            fields = found.groupdict()
-            role = ROLES.get((fields.get("role") or "").strip().casefold(), "unknown")
-            if len(raw) > 2048 or end - start > 3000:
-                continue
-            item = EntityInput(
-                kind=kind, role=role, raw_value=raw, issuer=fields.get("issuer"),
-                quote=text[start:end], start_offset=start, end_offset=end,
-            )
-            try:
-                normalize(item)
-            except HTTPException:
-                continue
-            items.append(item)
-            spans.append((start, end))
-            if len(items) == 60:
-                return items
-    return items
 
 
 SAMPLES = (
@@ -97,6 +52,8 @@ def demo_receipt(reference: str, amount: int) -> ImageUpload:
     canvas.text((54, 194), f"{amount:,} VND", fill="#10130d", font=ImageFont.load_default(66))
     canvas.line((54, 291, 785, 291), fill="#e3e8df", width=3)
     canvas.text((54, 328), "FRAUDBRIDGE  /  SAMPLE RECEIPT", fill="#59604e", font=ImageFont.load_default(23))
+    if reference == "FB-1048":
+        canvas.text((54, 378), "Caller phone: 0900 000 123", fill="#22251f", font=ImageFont.load_default(29))
     buffer = io.BytesIO()
     image.save(buffer, "PNG")
     data = buffer.getvalue()
@@ -137,10 +94,6 @@ def seed_demo(database: Database, storage: Storage) -> None:
         ids = [row[0] for row in reports]
         triage(connection, ids[0], True, None, SEED_ACTOR)
         request_evidence(connection, ids[2], "Bạn vui lòng gửi thêm ảnh tin nhắn có đường dẫn.", SEED_ACTOR)
-        save_pattern_link(connection, PatternLink(
-            report_id=ids[0], related_report_id=ids[7],
-            reason="Cả hai lời kể đều có người liên hệ và yêu cầu xác nhận.", similarity=0.72,
-        ))
         create_case(connection, "Đối soát giữ chỗ và phí nhận quà", [ids[3], ids[4]], SEED_ACTOR)
         create_case(connection, "Kiểm tra giao dịch đã hủy", [ids[10], ids[14]], SEED_ACTOR)
         resolved = create_case(connection, "Đối soát thông báo thanh toán trùng", [ids[8], ids[9]], SEED_ACTOR)

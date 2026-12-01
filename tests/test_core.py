@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import boto3
@@ -120,6 +120,84 @@ class CoreTest(unittest.TestCase):
         stale = self.client.post(endpoint, data=evidence_data, files={"images": ("old.png", png("red"), "image/png")})
         self.assertEqual(stale.status_code, 409)
         self.assertEqual(len(self.detail(report)["attachments"]), 2)
+
+    def test_original_report_and_ocr_evidence(self):
+        intake = self.client.post(
+            "/api/customer/reports",
+            data={"description": "Tôi có ảnh chụp tin nhắn cần kiểm tra.", "amount_vnd": "150000"},
+            files={"images": ("message.png", png("blue"), "image/png")},
+        )
+        self.assertEqual(intake.status_code, 201, intake.text)
+        report = intake.json()
+        other = self.submit(f"Tôi nhận cuộc gọi từ số {PHONE} yêu cầu xác minh.", source="email")
+        hotline = self.submit(f"Số tổng đài: {PHONE}", source="cs")
+        for item in (other, hotline):
+            response = self.client.post(f"/api/inbox/reports/{item['id']}/analysis", headers=STAFF)
+            self.assertEqual(response.status_code, 200, response.text)
+        path = f"/api/inbox/reports/{report['id']}"
+        self.assertIsNone(self.detail(report)["analysis"])
+        self.client.patch(f"{path}/triage", headers=STAFF, json={"urgent": False, "amount_vnd": 200000})
+        with patch("backend.models.local.read_image", return_value=f"Số người gọi: {PHONE}") as ocr:
+            analyzed = self.client.post(f"{path}/analysis", headers=STAFF)
+            self.assertEqual(analyzed.status_code, 200, analyzed.text)
+            data = analyzed.json()
+            self.assertEqual((data["submitted_amount_vnd"], data["amount_vnd"]), (150000, 200000))
+            self.assertTrue(data["submitted_amount_known"])
+            self.assertEqual(data["completeness"], {"state": "needs_info", "missing": ["mã giao dịch"]})
+            entity, = data["entities"]
+            self.assertFalse(entity["verified"])
+            self.assertEqual(entity["attachment_id"], data["analysis"]["images"][0]["attachment_id"])
+            self.assertEqual(self.graph(report)["links"], [])
+            proof = f"{path}/evidence/{entity['attachment_id']}?preview=1"
+            self.assertEqual(self.client.get(proof).status_code, 401)
+            preview = self.client.get(proof, headers=STAFF)
+            self.assertEqual(preview.headers["Content-Type"], "image/jpeg")
+            self.assertEqual(preview.headers["Cache-Control"], "no-store")
+            verified = self.client.post(f"{path}/entities/{entity['id']}/verify-image", headers=STAFF)
+            self.assertEqual(verified.status_code, 200, verified.text)
+            repeated = self.client.post(f"{path}/analysis", headers=STAFF).json()
+            self.assertEqual(repeated["entities"], [verified.json()])
+            ocr.assert_called_once()
+        exact, = self.graph(report)["links"]
+        self.assertEqual({exact["left_report_id"], exact["right_report_id"]}, {report["id"], other["id"]})
+        exported = self.client.get(f"{path}/export", headers=STAFF)
+        self.assertEqual(exported.status_code, 200, exported.text)
+        book = load_workbook(io.BytesIO(exported.content), read_only=True)
+        self.addCleanup(book.close)
+        self.assertEqual(book.sheetnames, ["Report", "Analysis", "Entities", "OCR"])
+        self.assertIn(PHONE, book["OCR"]["C2"].value)
+
+    def test_case_uses_evidence_and_similarity_stays_unconfirmed(self):
+        first = self.submit(f"Người gọi đòi xác minh ví.\nSố người gọi: {PHONE}")
+        second = self.submit(f"Email yêu cầu cập nhật tài khoản.\nSố người gọi: {PHONE}", source="email")
+        similar = self.submit("Họ bảo gửi mã xác nhận để nhận hoàn tiền.", source="cs")
+        for item in (first, second):
+            response = self.client.post(f"/api/inbox/reports/{item['id']}/analysis", headers=STAFF)
+            self.assertEqual(response.status_code, 200, response.text)
+        vector = MagicMock()
+        vector.__matmul__.return_value = .91
+        with patch("backend.models.local.embed", return_value=[vector, object()]) as embed:
+            path = f"/api/inbox/reports/{first['id']}/similarities"
+            result = self.client.post(path, headers=STAFF)
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(len(embed.call_args.args[0]), 2)
+        exact, suggestion = result.json()["links"]
+        self.assertEqual(exact["link_type"], "evidence_backed")
+        self.assertEqual((suggestion["link_type"], suggestion["method"]), ("unconfirmed_similarity", "embedding"))
+        self.assertIn(similar["id"], (suggestion["left_report_id"], suggestion["right_report_id"]))
+
+        case = self.client.post("/api/cases", headers=STAFF, json={
+            "title": "Rà soát yêu cầu xác minh", "report_ids": [first["id"], second["id"]],
+        })
+        self.assertEqual(case.status_code, 201, case.text)
+        case_path = f"/api/cases/{case.json()['id']}"
+        comparison, = self.client.get(f"{case_path}/comparison", headers=STAFF).json()["groups"]
+        self.assertEqual(comparison["state"], "shared")
+        answer = self.client.post(f"{case_path}/ask", headers=STAFF, json={"question": "Điểm chung là gì?"}).json()
+        self.assertEqual({source["report_id"] for source in answer["sources"]}, {first["id"], second["id"]})
+        self.assertTrue(all(PHONE in source["quote"] for source in answer["sources"]))
+        unrelated = self.client.post(f"{case_path}/ask", headers=STAFF, json={"question": "Sao Mộc quay quanh gì?"}).json()
+        self.assertEqual(unrelated["sources"], [])
 
     def test_truncated_jpeg_is_rejected_before_storage(self):
         with io.BytesIO() as buffer:
@@ -357,7 +435,7 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(self.tracking(report)["lookup_code"], report["lookup_code"])
         self.assertEqual(self.detail(report)["description"], "Được tạo trước khi nâng cấp")
         with self.db.session() as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
 
     def test_s3_private_upload_retry_and_rollback(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
