@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f6f3">
+  <title>FraudBridge AI</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/BeVietnamPro-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspace-content">Đến nội dung</a>
+  <aside class="sidebar">
+    <a class="brand" href="#reports" aria-label="FraudBridge AI, Report Hub">
+      <img src="/favicon.svg" alt="" width="34" height="34">
+      <span>FraudBridge<span class="brand-ai"> AI</span></span>
+    </a>
+    <nav id="navigation" class="navigation" aria-label="Chuyển mục">
+      <button type="button" id="switch-current" class="switch-current" aria-expanded="false" aria-controls="switch-options"></button>
+      <div id="switch-options" class="switch-options" inert></div>
+    </nav>
+    <div class="sidebar-footer">
+      <span class="avatar" aria-hidden="true">FB</span>
+      <div><strong>Đội ngũ MoMo</strong><span>Dữ liệu demo</span></div>
+    </div>
+  </aside>
+  <main class="workspace" id="workspace-content" tabindex="-1">
+    <header class="topbar">
+      <div id="screen-title" class="screen-title"></div>
+      <div id="screen-actions" class="top-actions" hidden></div>
+    </header>
+    <div id="screen" class="screen" aria-busy="true"><div class="screen-pane"></div></div>
+  </main>
+  <section id="hub-popover" class="hub-popover" popover="auto" aria-labelledby="hub-popover-title"></section>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

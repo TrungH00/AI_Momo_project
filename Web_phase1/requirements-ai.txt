@@ -1,0 +1,11 @@
+-r requirements.txt
+# Google Gemini AI Pipeline & Live Ops
+google-genai>=1.5,<2
+python-dotenv>=1.0,<2
+slowapi>=0.1.9,<1
+
+# Local OCR & ONNX runtime
+numpy>=1.26,<3
+onnxruntime>=1.23,<2
+tokenizers>=0.21,<1
+tesserocr==2.13.0
