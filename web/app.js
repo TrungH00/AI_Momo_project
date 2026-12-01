@@ -12,7 +12,7 @@ const dialog = document.querySelector("#dialog");
 const toast = document.querySelector("#toast");
 const LIMIT = 8;
 const hub = {
-  q: "", days: 14, mode: "work", view: "table", offset: 0, status: "", source: "", priority: "",
+  q: "", days: 14, mode: "reports", view: "table", offset: 0, status: "", source: "", priority: "",
   duplicates: false, review: false, filters: false, metricsOpen: false,
 };
 const messages = {
@@ -110,6 +110,19 @@ function inboxUrl() {
   return `${hub.mode === "work" ? workUrl : "/api/inbox/reports"}?${params}`;
 }
 
+async function loadHubListing(signal) {
+  try {
+    return await api(inboxUrl(), { signal });
+  } catch (error) {
+    if (signal.aborted || hub.mode !== "work") throw error;
+    hub.mode = "reports";
+    hub.offset = 0;
+    const reports = await api(inboxUrl(), { signal });
+    if (!signal.aborted) showToast("Chưa tải được vụ việc. Đang hiển thị từng phản ánh.");
+    return reports;
+  }
+}
+
 function render(content) {
   clearPreviews();
   screen.innerHTML = `<div class="screen-pane">${content}</div>`;
@@ -167,7 +180,8 @@ async function renderPage(scroll = true) {
       report = item;
       content = sourceView(report);
     } else if (name === "reports") {
-      const data = await Promise.all([api(`/api/workspace/overview?days=${hub.days}`, { signal }), api(inboxUrl(), { signal })]);
+      const stats = api(`/api/workspace/overview?days=${hub.days}`, { signal }).catch(() => null);
+      const data = await Promise.all([stats, loadHubListing(signal)]);
       if (signal.aborted) return;
       [overview, listing] = data;
       content = hubView(overview, listing, hub);
@@ -427,7 +441,7 @@ async function setMode(mode) {
   hub.mode = mode;
   hub.offset = 0;
   await renderPage(false);
-  document.querySelector(mode === "work" ? '[data-action="view-work"]' : '[data-action="view-reports"]')?.focus();
+  document.querySelector(`.queue-modes [aria-pressed="true"]`)?.focus();
 }
 
 async function openEvidence(id, owner = report.id, item = null) {

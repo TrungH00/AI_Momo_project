@@ -45,7 +45,7 @@ Tại thư mục repo, dùng môi trường Python đã cài các thư viện tr
 .\.venv\Scripts\python.exe -m uvicorn backend.demo:create_demo --factory --host 127.0.0.1 --port 8000
 ```
 
-Mở cụm **Cùng đường dẫn nghi vấn** trong **Report Hub → Theo vụ việc** để xem đoạn nguồn và duyệt gom. Chọn **Từng phản ánh → FB-1048 → Phân tích → Xem liên kết** để bấm vào hai mã trong đồ thị và xem bản gốc tại chỗ. [Mở web](http://127.0.0.1:8000)
+**Report Hub** mở **Từng phản ánh** mặc định. Chọn **FB-1048 → Phân tích → Xem liên kết**, rồi bấm vào hai mã trong đồ thị để xem bản gốc tại chỗ. Chuyển sang **Theo vụ việc** và mở cụm **Cùng đường dẫn nghi vấn** để xem đoạn nguồn và duyệt gom. [Mở web](http://127.0.0.1:8000)
 
 Dữ liệu mẫu nằm ở `data/web-demo/`. Bộ đọc ảnh Tesseract và mô hình ngữ nghĩa multilingual E5 chạy trên máy, với tệp mô hình ở `data/models/`. Copilot truy xuất các đoạn trong hồ sơ để trả lời kèm nguồn.
 

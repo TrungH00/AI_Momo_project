@@ -168,11 +168,11 @@ export function overviewView(data, days) {
 }
 
 export function statusTabs(data, active) {
-  const counts = data.statuses;
+  const counts = data?.statuses || {};
   const tabs = [["", "Tất cả", Object.values(counts).reduce((sum, n) => sum + n, 0)],
     ...Object.entries(statuses).map(([status, [label]]) => [status, label, counts[status] || 0])];
   return tabs.map(([value, label, count]) => `<button type="button" class="tab" data-action="status" data-id="${value}"
-    aria-pressed="${value === active}">${label}<span class="pill-count numbers">${count}</span></button>`).join("");
+    aria-pressed="${value === active}">${label}${data ? `<span class="pill-count numbers">${count}</span>` : ""}</button>`).join("");
 }
 
 function reportTable(items) {
@@ -304,12 +304,12 @@ export function hubView(overview, listing, state) {
       </div>
       <div id="report-list" aria-busy="false">${byWork ? workList(listing) : reportList(listing, state.view)}</div>
     </section>
-    <details class="panel metrics-panel" id="metrics-panel" ${state.metricsOpen ? "open" : ""}>
+    ${overview ? `<details class="panel metrics-panel" id="metrics-panel" ${state.metricsOpen ? "open" : ""}>
       <summary><span class="metrics-label">${icon("chart")}Thống kê tiếp nhận</span>
         <span class="metrics-end"><span id="metrics-caption" class="muted numbers">${overviewCaption(overview, state.days)}</span>
           ${icon("right")}</span></summary>
       <div class="overview" id="overview">${overviewView(overview, state.days)}</div>
-    </details>`;
+    </details>` : ""}`;
 }
 
 function reportContext(report, extra, inline = false) {
