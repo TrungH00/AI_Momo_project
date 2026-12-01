@@ -39,6 +39,8 @@ SAMPLES = (
     ("cs", 16, 1100000, "Kiểm tra giao dịch chờ xử lý", "Khách nhờ kiểm tra thanh toán hóa đơn chưa hoàn tất."),
     ("partner", 18, 2400000, "Thay đổi thông tin nhận tiền", "Đối tác nhận được yêu cầu cập nhật tài khoản thụ hưởng sau khi khách đã thanh toán."),
     ("email", 23, 1800000, "Thông báo nạp ví bất thường", "Email xác nhận một giao dịch nạp mà tôi không nhớ đã thực hiện."),
+    ("cs", 1, 6200000, "Đối soát tiền đã trừ", "Khách nhờ kiểm tra giao dịch đã trừ tiền nhưng đơn hàng vẫn chờ thanh toán."),
+    ("partner", 0, 6200000, "Bản chuyển tiếp từ bộ phận hỗ trợ", "Đối tác gửi lại nội dung nhờ đối soát của cùng khách hàng."),
 )
 
 
@@ -78,7 +80,8 @@ def seed_demo(database: Database, storage: Storage) -> None:
         transaction = "TX-DEMO-040" if index == 9 else f"TX-DEMO-{48 - index:03}"
         report = ReportInput(description=f"{subject}\n\n{body}", amount_vnd=amount, transaction_ref=transaction)
         files = [demo_receipt(ref, amount)] if index in {0, 1, 3, 6, 8} else []
-        item, _ = submit(database, storage, report, files, source=source, source_ref=ref, actor=SEED_ACTOR)
+        origin = "DEMO-SUPPORT-027" if ref in {"FB-1028", "FB-1027"} else None
+        item, _ = submit(database, storage, report, files, source=source, source_ref=ref, origin_ref=origin, actor=SEED_ACTOR)
         created_at = (now - timedelta(days=days, minutes=7 * index)).isoformat(timespec="milliseconds")
         reports.append((item["id"], report.description, created_at))
 

@@ -83,6 +83,13 @@ def missing_fields(transaction_ref: str | None, amount_vnd: int | None, has_imag
     return [name for present, name in fields if not present]
 
 
+def analysis_state(connection: sqlite3.Connection, report_id: str) -> str | None:
+    row = connection.execute(
+        "SELECT state FROM analysis_jobs WHERE report_id = ?", (report_id,),
+    ).fetchone()
+    return row["state"] if row else None
+
+
 def report_detail(connection: sqlite3.Connection, report_id: str, high_amount: int) -> dict:
     items, _ = inbox(connection, high_amount, report_id=report_id, limit=1)
     if not items:
@@ -104,6 +111,7 @@ def report_detail(connection: sqlite3.Connection, report_id: str, high_amount: i
     return {
         **item,
         "analysis": json.loads(get_report(connection, report_id)["analysis_json"] or "null"),
+        "analysis_state": analysis_state(connection, report_id) if item["status"] != "resolved" else None,
         "completeness": {"state": "needs_info" if missing else "ready", "missing": missing},
         "submitted_amount_vnd": receipt.get("amount_vnd"),
         "submitted_amount_known": "amount_vnd" in receipt,

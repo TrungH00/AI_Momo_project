@@ -1,7 +1,7 @@
 import {
   action, analysisView, caseAnswerView, caseDetail, caseList, caseRef, connectionDetails, dialogView, esc,
-  formActions, graphPlot, hubView, icon, linksView, overviewCaption, overviewView, pages, ref, reportList,
-  reportPicker, reportText, sourceView, sources, statusTabs, statuses, subject,
+  formActions, graphPlot, hubView, icon, linkReportView, linksView, overviewCaption, overviewView, pages, ref, reportList,
+  reportPicker, reportText, sourceView, sources, statusTabs, statuses, subject, workGroup, workList,
 } from "./views.js";
 
 const screen = document.querySelector("#screen");
@@ -12,8 +12,8 @@ const dialog = document.querySelector("#dialog");
 const toast = document.querySelector("#toast");
 const LIMIT = 8;
 const hub = {
-  q: "", days: 14, view: "table", offset: 0, status: "", source: "", priority: "",
-  duplicates: false, filters: false, metricsOpen: false,
+  q: "", days: 14, mode: "work", view: "table", offset: 0, status: "", source: "", priority: "",
+  duplicates: false, review: false, filters: false, metricsOpen: false,
 };
 const messages = {
   "Report not found.": "Không tìm thấy phản ánh hoặc mã tra cứu.",
@@ -31,9 +31,10 @@ let lastReport = "";
 let caseFilter = "";
 let selectedLink = "";
 let highlighting = true;
-let searchTimer, toastTimer, imageUrl;
+let searchTimer, activityTimer, toastTimer, imageUrl;
 let formKey = "";
-let pendingAnalysis;
+let pendingAnalysis = "";
+let linkPreviewRequest, linkPreviewOpener;
 let previewObserver;
 const previewUrls = [];
 
@@ -64,11 +65,14 @@ async function api(url, options = {}) {
     const message = typeof detail === "string" ? (messages[detail] || detail) : "Kiểm tra lại thông tin vừa nhập.";
     throw new Error(message);
   }
+  if (response.status === 204) return null;
   return blob ? response.blob() : response.json();
 }
 
 const reportUrl = (id) => `/api/inbox/reports/${id}`;
 const caseUrl = (id) => `/api/cases/${id}`;
+const workUrl = "/api/inbox/work-queue";
+const analysisPending = (state) => state === "queued" || state === "running";
 
 function showToast(message, error = false) {
   clearTimeout(toastTimer);
@@ -93,15 +97,17 @@ function navigation() {
 
 function inboxUrl() {
   const params = new URLSearchParams({ limit: LIMIT, offset: hub.offset });
-  for (const key of ["status", "source", "priority"]) {
+  for (const key of ["source", "priority"]) {
     if (hub[key]) params.set(key, hub[key]);
   }
+  if (hub.mode === "reports" && hub.status) params.set("status", hub.status);
+  if (hub.mode === "work" && hub.review) params.set("review_only", "true");
   if (hub.duplicates) params.set("duplicates_only", "true");
   if (hub.q.trim()) {
     const query = hub.q.trim();
     params.set("q", /^FB-[a-f0-9]{8}$/i.test(query) ? query.slice(3) : query);
   }
-  return `/api/inbox/reports?${params}`;
+  return `${hub.mode === "work" ? workUrl : "/api/inbox/reports"}?${params}`;
 }
 
 function render(content) {
@@ -116,8 +122,8 @@ function clearPreviews() {
   for (const url of previewUrls.splice(0)) URL.revokeObjectURL(url);
 }
 
-function loadPreviews(reportId, signal) {
-  const cards = screen.querySelectorAll(".attachment-preview");
+function loadPreviews(reportId, signal, container = screen) {
+  const cards = container.querySelectorAll(".attachment-preview");
   if (!cards.length) return;
   previewObserver = new IntersectionObserver((entries, observer) => {
     for (const { target, isIntersecting } of entries) {
@@ -141,6 +147,8 @@ async function renderPage(scroll = true) {
   listRequest?.abort();
   chartRequest?.abort();
   clearTimeout(searchTimer);
+  clearTimeout(activityTimer);
+  closeLinkReport();
   clearPreviews();
   navigationRequest = new AbortController();
   const { signal } = navigationRequest;
@@ -170,16 +178,13 @@ async function renderPage(scroll = true) {
       const item = await api(reportUrl(id), { signal });
       if (signal.aborted) return;
       report = item;
-      if (pendingAnalysis?.id === id) {
-        const needsAnalysis = !report.analysis || report.analysis.images.length < report.attachments.length;
-        const refresh = pendingAnalysis.refresh;
-        pendingAnalysis = undefined;
-        if (report.status !== "resolved" && (needsAnalysis || refresh)) {
-          render(analysisView(report, highlighting, true));
+      if (pendingAnalysis === id) {
+        pendingAnalysis = "";
+        if (report.status !== "resolved" && !report.analysis && !report.analysis_state) {
           try {
-            const analyzed = await api(`${reportUrl(id)}/analysis`, { method: "POST", signal });
+            const job = await api(`${reportUrl(id)}/analysis-job`, { method: "POST", signal });
             if (signal.aborted) return;
-            report = analyzed;
+            report.analysis_state = job.state;
           } catch (error) {
             if (signal.aborted) return;
             showToast(error.message, true);
@@ -204,7 +209,11 @@ async function renderPage(scroll = true) {
       caseRows = data.items;
       content = caseList(caseRows, caseFilter);
     }
-    if (!signal.aborted) render(content);
+    if (!signal.aborted) {
+      render(content);
+      if (name === "reports" && !id) watchWork();
+      if (name === "analysis" && id) watchAnalysis(id, signal);
+    }
   } catch (error) {
     if (signal.aborted) return;
     render(`<section class="panel error-state"><strong>Chưa tải được dữ liệu</strong><p>${esc(error.message)}</p>
@@ -212,22 +221,63 @@ async function renderPage(scroll = true) {
   }
 }
 
-async function refreshList() {
+function watchWork() {
+  clearTimeout(activityTimer);
+  if (hub.mode !== "work" || !listing.pending_analysis) return;
+  activityTimer = setTimeout(() => {
+    if (dialog.open || document.querySelector("#report-list")?.contains(document.activeElement)) watchWork();
+    else refreshList(true);
+  }, 1800);
+}
+
+function watchAnalysis(id, signal) {
+  clearTimeout(activityTimer);
+  if (!analysisPending(report.analysis_state) || signal.aborted) return;
+  activityTimer = setTimeout(async () => {
+    try {
+      const job = await api(`${reportUrl(id)}/analysis-job`, { signal });
+      if (signal.aborted) return;
+      if (!analysisPending(job.state)) {
+        await renderPage(false);
+        return;
+      }
+      if (report.analysis_state !== job.state) {
+        report.analysis_state = job.state;
+        const notice = document.querySelector(".analysis-progress");
+        if (notice) notice.textContent = job.state === "running" ? "Đang đọc lời kể và ảnh" : "Đang chờ phân tích";
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+    }
+    watchAnalysis(id, signal);
+  }, 750);
+}
+
+async function refreshList(quiet = false) {
   const target = document.querySelector("#report-list");
   if (!target) return;
+  clearTimeout(activityTimer);
   listRequest?.abort();
   listRequest = new AbortController();
   const { signal } = listRequest;
-  target.setAttribute("aria-busy", "true");
+  if (!quiet) target.setAttribute("aria-busy", "true");
   try {
     const data = await api(inboxUrl(), { signal });
     if (signal.aborted) return;
+    if (!data.items.length && hub.offset > 0) {
+      hub.offset = Math.max(0, Math.floor((data.total - 1) / LIMIT) * LIMIT);
+      await refreshList(quiet);
+      return;
+    }
     listing = data;
-    target.innerHTML = reportList(listing, hub.view);
+    target.innerHTML = hub.mode === "work" ? workList(listing) : reportList(listing, hub.view);
   } catch (error) {
-    if (!signal.aborted) showToast(error.message, true);
+    if (!signal.aborted && !quiet) showToast(error.message, true);
   } finally {
-    if (!signal.aborted) target.setAttribute("aria-busy", "false");
+    if (!signal.aborted) {
+      target.setAttribute("aria-busy", "false");
+      watchWork();
+    }
   }
 }
 
@@ -319,9 +369,65 @@ function showTracking(item, sent = false) {
 
 function changeSelection(id) {
   if (!id || !graph.links.some((pair) => pair.id === id)) return;
+  closeLinkReport();
   selectedLink = id;
   document.querySelector("#connection-graph").innerHTML = graphPlot(report, graph, id);
   document.querySelector("#connection-details").innerHTML = connectionDetails(report, graph, id);
+}
+
+function closeLinkReport(restoreFocus = false) {
+  linkPreviewRequest?.abort();
+  const target = document.querySelector("#link-report-preview");
+  if (target && !target.hidden) {
+    target.hidden = true;
+    target.replaceChildren();
+    clearPreviews();
+    for (const button of screen.querySelectorAll('[data-action="view-link-report"]')) button.setAttribute("aria-pressed", "false");
+  }
+  if (restoreFocus && linkPreviewOpener?.isConnected) linkPreviewOpener.focus();
+  linkPreviewOpener = undefined;
+}
+
+async function openLinkReport(id, opener) {
+  const target = document.querySelector("#link-report-preview");
+  if (!target) return;
+  closeLinkReport();
+  linkPreviewOpener = opener;
+  linkPreviewRequest = new AbortController();
+  const { signal } = linkPreviewRequest;
+  for (const button of screen.querySelectorAll('[data-action="view-link-report"]')) {
+    button.setAttribute("aria-pressed", String(button.dataset.id === id));
+  }
+  target.hidden = false;
+  target.setAttribute("aria-busy", "true");
+  target.innerHTML = '<div class="panel panel-body" role="status">Đang mở phản ánh…</div>';
+  try {
+    const item = id === report.id ? report : await api(reportUrl(id), { signal });
+    if (signal.aborted || !target.isConnected) return;
+    target.innerHTML = linkReportView(item);
+    loadPreviews(id, signal, target);
+  } catch (error) {
+    if (signal.aborted) return;
+    target.innerHTML = `<div class="panel panel-body"><p role="alert">${esc(error.message)}</p>
+      ${action("Đóng xem trước", "close-link-report", "cross", "small")}</div>`;
+  }
+  target.setAttribute("aria-busy", "false");
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "nearest" });
+}
+
+function openWorkItem(id) {
+  const item = listing.items.find((entry) => entry.id === id);
+  if (!item) return;
+  openDialog(item.kind === "duplicate" ? "Kiểm tra các bản gửi lại" : "Rà soát cụm phản ánh", workGroup(item), "work-dialog");
+}
+
+async function setMode(mode) {
+  if (hub.mode === mode) return;
+  hub.mode = mode;
+  hub.offset = 0;
+  await renderPage(false);
+  document.querySelector(mode === "work" ? '[data-action="view-work"]' : '[data-action="view-reports"]')?.focus();
 }
 
 async function openEvidence(id, owner = report.id, item = null) {
@@ -413,7 +519,19 @@ const actions = {
   lookup: lookupDialog,
   "close-dialog": () => dialog.close(),
   "open-report": (id) => { dialog.close(); location.hash = `reports/${id}`; },
-  "start-analysis": (id) => { pendingAnalysis = { id }; location.hash = `analysis/${id}`; },
+  "start-analysis": (id) => { pendingAnalysis = id; location.hash = `analysis/${id}`; },
+  "view-work": () => setMode("work"),
+  "view-reports": () => setMode("reports"),
+  "open-work": openWorkItem,
+  "split-work": async (value) => {
+    const [work_id, report_id] = value.split("/");
+    await api(`${workUrl}/split`, { method: "POST", json: { work_id, report_id } });
+    dialog.close();
+    showToast("Đã tách phản ánh khỏi cụm.");
+    await refreshList();
+  },
+  "view-link-report": openLinkReport,
+  "close-link-report": () => closeLinkReport(true),
   "copy-code": async () => {
     await navigator.clipboard.writeText(dialog.querySelector(".lookup-code").textContent);
     showToast("Đã sao chép mã tra cứu.");
@@ -425,10 +543,11 @@ const actions = {
   },
   "clear-filters": () => {
     hub.source = hub.priority = "";
-    hub.duplicates = false;
+    hub.duplicates = hub.review = false;
     document.querySelector("#source-filter").value = "";
     document.querySelector("#priority-filter").value = "";
     document.querySelector("#duplicate-filter").checked = false;
+    document.querySelector("#review-filter").checked = false;
     changePage();
   },
   refresh: () => renderPage(false),
@@ -464,8 +583,13 @@ const actions = {
     await renderPage(false);
   },
   extract: async () => {
-    pendingAnalysis = { id: report.id, refresh: true };
-    await renderPage(false);
+    const id = report.id;
+    const { signal } = navigationRequest;
+    const job = await api(`${reportUrl(id)}/analysis-job`, { method: "POST", signal });
+    if (signal.aborted) return;
+    report.analysis_state = job.state;
+    render(analysisView(report, highlighting));
+    watchAnalysis(id, signal);
   },
   "find-similar": async (_, button) => {
     const page = current;
@@ -477,6 +601,7 @@ const actions = {
       graph = result;
       const similar = graph.links.find((pair) => pair.method === "embedding");
       selectedLink = similar?.id || graph.links[0]?.id || "";
+      closeLinkReport();
       render(linksView(report, graph, selectedLink));
       showToast(similar ? "Đã tìm được gợi ý theo thủ đoạn." : "Chưa tìm được gợi ý phù hợp.");
     } finally {
@@ -555,6 +680,7 @@ document.addEventListener("change", (event) => {
   if (id === "source-filter") { hub.source = value; changePage(); }
   if (id === "priority-filter") { hub.priority = value; changePage(); }
   if (id === "duplicate-filter") { hub.duplicates = checked; changePage(); }
+  if (id === "review-filter") { hub.review = checked; changePage(); }
 });
 
 document.addEventListener("input", (event) => {
@@ -574,7 +700,11 @@ function verifyFiles(form) {
 }
 
 const forms = {
-  "choose-report": (data) => { location.hash = `${current.name}/${data.get("report_id")}`; },
+  "choose-report": (data) => {
+    const id = data.get("report_id");
+    if (current.name === "analysis") pendingAnalysis = id;
+    location.hash = `${current.name}/${id}`;
+  },
   "send-report": async (data) => {
     verifyFiles(data);
     const imported = data.get("source") !== "in_app";
@@ -610,6 +740,16 @@ const forms = {
     });
     dialog.close();
     showToast("Đã tạo hồ sơ.");
+    location.hash = `cases/${item.id}`;
+  },
+  "approve-work": async (data, work_id) => {
+    const report_ids = data.getAll("report_ids");
+    if (!report_ids.length) throw new Error("Chọn các phản ánh cần gom vào hồ sơ.");
+    const item = await api(`${workUrl}/case`, {
+      method: "POST", json: { work_id, title: data.get("title").trim(), report_ids },
+    });
+    dialog.close();
+    showToast("Đã gom các phản ánh vào hồ sơ.");
     location.hash = `cases/${item.id}`;
   },
   "close-case": async (data, id) => {

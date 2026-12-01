@@ -19,6 +19,7 @@ from backend.app import create_app
 from backend.core.settings import Settings
 from backend.core.storage import S3Storage
 from backend.schemas.core import PatternLink
+from backend.services import analysis_jobs
 from backend.services.matching import save_pattern_link
 
 
@@ -36,7 +37,7 @@ def png(color: str) -> bytes:
 class CoreTest(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
-        self.app = create_app(Settings(STAFF_KEY, Path(directory)))
+        self.app = create_app(Settings(STAFF_KEY, Path(directory), run_analysis_worker=False))
         self.client = self.enterContext(TestClient(self.app))
         self.db = self.app.state.database
 
@@ -408,7 +409,10 @@ class CoreTest(unittest.TestCase):
         with self.db.session() as connection:
             self.assertEqual(connection.execute("PRAGMA foreign_keys").fetchone()[0], 1)
             names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            self.assertEqual(names, {"reports", "entities", "report_links", "cases", "blacklist", "audit_logs"})
+            self.assertEqual(names, {
+                "reports", "entities", "report_links", "cases", "blacklist", "audit_logs",
+                "analysis_jobs", "work_queue_splits",
+            })
             with self.assertRaises(sqlite3.IntegrityError):
                 connection.execute("INSERT INTO audit_logs(action,actor,details,created_at) VALUES('x','x','{}','x')")
         self.assertEqual(self.client.get("/docs").status_code, 200)
@@ -417,6 +421,7 @@ class CoreTest(unittest.TestCase):
             "/api/inbox/reports": "ReportPage",
             "/api/inbox/reports/{report_id}": "ReportDetail",
             "/api/inbox/reports/{report_id}/graph": "RelationshipGraph",
+            "/api/inbox/work-queue": "WorkQueuePage",
             "/api/cases/{case_id}": "CaseDetail",
         }
         for path, model in expected_models.items():
@@ -430,16 +435,121 @@ class CoreTest(unittest.TestCase):
             connection.execute("DROP VIEW visible_report_links")
             connection.execute("DROP VIEW report_duplicate_pairs")
             connection.execute("DROP INDEX reports_transaction_idx")
+            connection.execute("DROP TABLE analysis_jobs")
+            connection.execute("DROP TABLE work_queue_splits")
             connection.execute("PRAGMA user_version = 1")
         self.db.initialize()
         self.assertEqual(self.tracking(report)["lookup_code"], report["lookup_code"])
-        self.assertEqual(self.detail(report)["description"], "Được tạo trước khi nâng cấp")
+        detail = self.detail(report)
+        self.assertEqual(detail["description"], "Được tạo trước khi nâng cấp")
+        self.assertEqual(detail["analysis_state"], "queued")
         with self.db.session() as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 4)
+
+    def test_work_queue_review_groups_and_copies(self):
+        path = "/api/inbox/work-queue"
+        url = "https://xacminh-qa.invalid/kiem-tra"
+        reports = [
+            self.submit(f"Báo cáo xác minh {index}\nLink được gửi: {url}", source="email",
+                        origin="THREAD-QA" if index == 0 else None)
+            for index in range(18)
+        ]
+        copies = [self.submit(f"Bản chuyển tiếp {index}", source="partner", origin="THREAD-QA") for index in range(6)]
+        other = [self.submit(f"Đối chiếu biên nhận {index}", source="cs") for index in range(5)]
+        other.append(self.submit(f"Tôi tự kiểm tra đường dẫn {url}.", source="cs"))
+        for report in [*reports, other[-1]]:
+            analyze = self.client.post(f"/api/inbox/reports/{report['id']}/analysis", headers=STAFF)
+            self.assertEqual(analyze.status_code, 200, analyze.text)
+        with self.db.session(write=True) as connection:
+            connection.execute("UPDATE reports SET urgent = 1 WHERE id = ?", (reports[-1]["id"],))
+            connection.executemany("UPDATE reports SET created_at = ? WHERE id = ?", [
+                ("2025-04-01T00:03:00.000+00:00", other[0]["id"]),
+                ("2025-04-01T00:01:00.000+00:00", other[1]["id"]),
+            ])
+            save_pattern_link(connection, PatternLink(
+                report_id=other[-1]["id"], related_report_id=reports[0]["id"], reason="Cần đối chiếu", similarity=.93,
+            ))
+        self.assertEqual(self.client.get(path).status_code, 401)
+        original = self.client.get(path, headers=STAFF, params={"limit": 100}).json()
+        self.assertEqual(original["total"], 7)
+        group = original["items"][0]
+        self.assertEqual((group["kind"], group["priority"], group["report_count"]), ("linked", "01", 24))
+        self.assertEqual(group["indicator"]["value"], url)
+        self.assertEqual(len(group["members"]), 18)
+        all_sources = {member["report"]["id"] for member in group["members"]}
+        self.assertEqual(all_sources, {report["id"] for report in reports})
+        self.assertEqual(original["items"][1]["members"][0]["report"]["id"], other[1]["id"])
+        review = self.client.get(path, headers=STAFF, params={"review_only": True}).json()
+        self.assertEqual([item["members"][0]["report"]["id"] for item in review["items"]], [other[-1]["id"]])
+        filtered = self.client.get(path, headers=STAFF, params={"source": "partner", "q": "Bản chuyển tiếp 4"}).json()
+        self.assertEqual([item["id"] for item in filtered["items"]], [group["id"]])
+
+        dismissed = reports[1]["id"]
+        payload = {"work_id": group["id"], "report_id": dismissed}
+        self.assertEqual(self.client.post(f"{path}/split", json=payload, headers=STAFF).status_code, 204)
+        after = self.client.get(path, headers=STAFF, params={"limit": 100}).json()
+        self.assertEqual(after["total"], 8)
+        adjusted = after["items"][0]
+        chosen = [member["report"]["id"] for member in adjusted["members"]]
+        self.assertNotIn(dismissed, chosen)
+        approval = {"work_id": group["id"], "title": "Rà soát đường dẫn", "report_ids": chosen}
+        self.assertEqual(self.client.post(f"{path}/case", json=approval, headers=STAFF).status_code, 409)
+        approval["work_id"] = adjusted["id"]
+        saved = self.client.post(f"{path}/case", json=approval, headers=STAFF)
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertEqual({item["id"] for item in saved.json()["reports"]}, set(chosen) | {copy["id"] for copy in copies})
+        self.assertEqual(self.tracking(copies[0])["step"], 2)
+        self.assertEqual(self.tracking(reports[1])["step"], 1)
+
+    def test_analysis_queue_keeps_receipt_and_retries(self):
+        first = self.submit("Cần kiểm tra giao dịch vừa gửi.")
+        urgent = self.submit(f"Khách nhận cuộc gọi từ số {PHONE}.")
+        urgent_url = f"/api/inbox/reports/{urgent['id']}"
+        self.client.patch(f"{urgent_url}/triage", headers=STAFF, json={"urgent": True})
+        self.assertEqual(self.tracking(first)["step"], 1)
+        self.assertEqual(self.detail(first)["analysis_state"], "queued")
+        self.assertIsNone(self.detail(first)["analysis"])
+
+        high_amount = self.app.state.settings.high_amount_vnd
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            jobs = [job for job in pool.map(lambda _: analysis_jobs.claim(self.db, high_amount), range(3)) if job]
+        self.assertEqual([job["report_id"] for job in jobs], [urgent["id"]])
+        current = jobs[0]
+        analysis_jobs.finish(self.db, current, failed=True)
+        self.assertEqual(self.detail(urgent)["analysis_state"], "queued")
+        with self.db.session(write=True) as connection:
+            connection.execute("UPDATE analysis_jobs SET available_at = '2000' WHERE report_id = ?", (urgent["id"],))
+        retry = analysis_jobs.claim(self.db, high_amount)
+        self.assertEqual((retry["report_id"], retry["attempts"]), (urgent["id"], 2))
+        self.assertNotEqual(retry["claim_token"], current["claim_token"])
+        analysis_jobs.finish(self.db, current, failed=False)
+        self.assertEqual(self.detail(urgent)["analysis_state"], "running")
+
+        self.client.post(f"{urgent_url}/request-evidence", headers=STAFF, json={"message": "Gửi ảnh gốc."})
+        tracking = self.tracking(urgent)
+        files = {"images": ("message.png", png("red"), "image/png")}
+        supplement = self.client.post("/api/customer/reports/evidence", files=files, data={
+            "lookup_code": tracking["lookup_code"], "evidence_request_id": tracking["evidence_request_id"],
+        })
+        self.assertEqual(supplement.status_code, 200, supplement.text)
+        analysis_jobs.finish(self.db, retry, failed=False)
+        self.assertEqual(self.detail(urgent)["analysis_state"], "queued")
+        with patch("backend.models.local.read_image", side_effect=OSError("Image reader temporarily failed")):
+            self.assertTrue(analysis_jobs.process_one(self.db, self.app.state.storage, high_amount))
+        self.assertEqual(self.detail(urgent)["analysis_state"], "queued")
+        with self.db.session(write=True) as connection:
+            connection.execute("UPDATE analysis_jobs SET available_at = '2000' WHERE report_id = ?", (urgent["id"],))
+        with patch("backend.models.local.read_image", return_value=f"Số người gọi: {PHONE}"):
+            self.assertTrue(analysis_jobs.process_one(self.db, self.app.state.storage, high_amount))
+        result = self.detail(urgent)
+        self.assertEqual(result["analysis_state"], "done")
+        self.assertEqual(result["analysis"]["images"][0]["status"], "read")
+        self.assertEqual(self.detail(first)["analysis_state"], "queued")
 
     def test_s3_private_upload_retry_and_rollback(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
-        settings = Settings(STAFF_KEY, Path(directory), s3_bucket="fraudbridge-demo", s3_prefix="proof/")
+        settings = Settings(STAFF_KEY, Path(directory), s3_bucket="fraudbridge-demo", s3_prefix="proof/",
+                            run_analysis_worker=False)
         sdk = boto3.client("s3", region_name="ap-southeast-1", aws_access_key_id="test", aws_secret_access_key="test")
         with patch("boto3.client", return_value=sdk):
             app = create_app(settings)

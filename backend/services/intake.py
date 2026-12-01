@@ -11,6 +11,7 @@ from backend.core.database import Database, audit, utc_now
 from backend.core.storage import ImageUpload, Storage, discard, store
 from backend.models.records import attachments, customer_view, record_id
 from backend.schemas.core import ReportInput, Source
+from backend.services.analysis_jobs import enqueue
 
 
 def digest(data: object) -> str:
@@ -81,6 +82,7 @@ def submit(
                     json.dumps([asdict(item.attachment) for item in images]), now, now,
                 ),
             ).fetchone()
+            enqueue(connection, report_id)
             audit(connection, "report_received", actor, report_id=report_id,
                   details={"source": source, "amount_vnd": report.amount_vnd})
         created = True
@@ -131,6 +133,7 @@ def supplement(db: Database, storage: Storage, code: str, request_id: str, image
                        WHERE id = ? RETURNING *""",
                     (json.dumps([asdict(item) for item in manifest]), utc_now(), row["id"]),
                 ).fetchone()
+                enqueue(connection, row["id"], new_evidence=True)
                 audit(
                     connection, "evidence_submitted", "customer", report_id=row["id"], case_id=row["case_id"],
                     details={"request_id": request_id, "attachment_ids": [item.attachment.id for item in new]},

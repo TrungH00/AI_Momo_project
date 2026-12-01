@@ -105,7 +105,9 @@ def merge_extraction(connection, report_id, candidates, actor):
     replace_entities(connection, report_id, current, actor)
 
 
-def analyze_report(db: Database, storage: Storage, report_id: str, actor: str, high_amount: int) -> dict:
+def analyze_report(
+    db: Database, storage: Storage, report_id: str, actor: str, high_amount: int, *, claim_token: str | None = None,
+) -> dict | None:
     with db.session(snapshot=True) as connection:
         report = get_report(connection, report_id, writable=True)
         previous = json.loads(report["analysis_json"] or '{"images":[]}')
@@ -122,6 +124,8 @@ def analyze_report(db: Database, storage: Storage, report_id: str, actor: str, h
         except local.ModelUnavailable:
             images.append({"attachment_id": attachment.id, "status": "unavailable", "text": ""})
         except (HTTPException, OSError, RuntimeError):
+            if claim_token is not None:
+                raise
             logger.warning("Unable to read attachment %s", attachment.id)
             images.append({"attachment_id": attachment.id, "status": "unavailable", "text": ""})
 
@@ -137,6 +141,10 @@ def analyze_report(db: Database, storage: Storage, report_id: str, actor: str, h
         current = get_report(connection, report_id, writable=True)
         if current["attachments"] != report["attachments"]:
             raise HTTPException(409, "Ảnh bằng chứng vừa thay đổi. Hãy phân tích lại.")
+        if claim_token is not None and not connection.execute(
+            "SELECT 1 FROM analysis_jobs WHERE report_id = ? AND claim_token = ?", (report_id, claim_token),
+        ).fetchone():
+            raise HTTPException(409, "The analysis job was already reclaimed.")
         merge_extraction(connection, report_id, candidates, actor)
         analysis = {"tactic": tactic, "images": images, "analyzed_at": utc_now()}
         connection.execute(
@@ -145,7 +153,13 @@ def analyze_report(db: Database, storage: Storage, report_id: str, actor: str, h
         )
         audit(connection, "report_analyzed", actor, report_id=report_id, case_id=current["case_id"],
               details={"tactic": tactic["key"] if tactic else None})
-        return report_detail(connection, report_id, high_amount)
+        if claim_token is None:
+            connection.execute(
+                "UPDATE analysis_jobs SET state = 'done' WHERE report_id = ? AND state IN ('queued', 'failed')",
+                (report_id,),
+            )
+            return report_detail(connection, report_id, high_amount)
+    return None
 
 
 def report_tactic(row):

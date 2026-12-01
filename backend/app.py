@@ -1,9 +1,12 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 
 from backend.core.database import Database
 from backend.core.settings import Settings
 from backend.core.storage import LocalStorage, S3Storage
 from backend.routers import cases, customer, inbox
+from backend.services.analysis_jobs import run_worker
 
 
 def mount_core(app: FastAPI, settings: Settings) -> None:
@@ -26,6 +29,16 @@ def mount_core(app: FastAPI, settings: Settings) -> None:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    app = FastAPI(title="FraudBridge Core API", version="1.0.0")
-    mount_core(app, settings or Settings.from_env())
+    settings = settings or Settings.from_env()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if settings.run_analysis_worker:
+            with run_worker(app.state.database, app.state.storage, settings.high_amount_vnd):
+                yield
+        else:
+            yield
+
+    app = FastAPI(title="FraudBridge Core API", version="1.0.0", lifespan=lifespan)
+    mount_core(app, settings)
     return app

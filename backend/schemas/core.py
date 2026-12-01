@@ -86,6 +86,18 @@ class CaseInput(CaseMembers):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 
 
+WorkItemId = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class WorkCaseInput(CaseInput):
+    work_id: WorkItemId
+
+
+class SplitWorkItem(InputModel):
+    work_id: WorkItemId
+    report_id: Identifier
+
+
 class CloseCase(InputModel):
     outcome: CaseOutcome
     resolution: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]

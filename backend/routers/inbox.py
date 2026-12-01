@@ -12,14 +12,46 @@ from backend.models.records import attachments
 from backend.routers.customer import AmountVnd, ReportText, RequestKey, TransactionRef, report_form
 from backend.schemas.core import (
     EntitiesInput, Identifier, Priority, Reference, ReportStatus, RequestEvidence, Source, TriageInput,
+    SplitWorkItem, WorkCaseInput,
 )
-from backend.schemas.responses import EntityList, EntityView, RelationshipGraph, ReportDetail, ReportPage, Submitted
-from backend.services import inbox, intelligence, matching
+from backend.schemas.responses import (
+    AnalysisJob, CaseDetail, EntityList, EntityView, RelationshipGraph, ReportDetail, ReportPage, Submitted, WorkQueuePage,
+)
+from backend.services import analysis_jobs, case, inbox, intelligence, matching, work_queue
 from backend.services.export import EXCEL, export_report
 from backend.services.intake import idempotency_key, submit
 
 
 router = APIRouter(prefix="/api/inbox", tags=["Report Hub"])
+
+
+@router.get("/work-queue", response_model=WorkQueuePage)
+def work_items(
+    request: Request, actor: Staff, source: Source | None = None, priority: Priority | None = None,
+    duplicates_only: bool = False, review_only: bool = False, q: Annotated[str | None, Query(max_length=160)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 8, offset: Annotated[int, Query(ge=0, le=10**9)] = 0,
+):
+    state = request.app.state
+    with state.database.session(snapshot=True) as connection:
+        return work_queue.work_page(connection, state.settings.high_amount_vnd, source=source, priority=priority,
+                                    q=q, duplicates_only=duplicates_only, review_only=review_only, limit=limit, offset=offset)
+
+
+@router.post("/work-queue/case", response_model=CaseDetail, status_code=201)
+def approve_work(request: Request, payload: WorkCaseInput, actor: Staff):
+    state = request.app.state
+    high_amount = state.settings.high_amount_vnd
+    with state.database.session(write=True) as connection:
+        case_id = work_queue.approve(connection, high_amount, payload.work_id, payload.title, payload.report_ids, actor)
+        return case.case_detail(connection, case_id, high_amount)
+
+
+@router.post("/work-queue/split", status_code=204, response_class=Response)
+def split_work(request: Request, payload: SplitWorkItem, actor: Staff):
+    state = request.app.state
+    with state.database.session(write=True) as connection:
+        work_queue.split(connection, state.settings.high_amount_vnd, payload.work_id, payload.report_id, actor)
+    return Response(status_code=204)
 
 
 @router.post("/reports", response_model=Submitted, status_code=201, responses={200: {"model": Submitted}})
@@ -131,6 +163,20 @@ def relationship_graph(request: Request, report_id: Identifier, actor: Staff):
 def analyze(request: Request, report_id: Identifier, actor: Staff):
     state = request.app.state
     return intelligence.analyze_report(state.database, state.storage, report_id, actor, state.settings.high_amount_vnd)
+
+
+@router.get("/reports/{report_id}/analysis-job", response_model=AnalysisJob)
+def get_analysis_job(request: Request, report_id: Identifier, actor: Staff):
+    with request.app.state.database.session(snapshot=True) as connection:
+        row = inbox.get_report(connection, report_id)
+        return {"state": inbox.analysis_state(connection, report_id) if row["status"] != "resolved" else None}
+
+
+@router.post("/reports/{report_id}/analysis-job", response_model=AnalysisJob, status_code=202)
+def queue_analysis(request: Request, report_id: Identifier, actor: Staff):
+    with request.app.state.database.session(write=True) as connection:
+        inbox.get_report(connection, report_id, writable=True)
+        return {"state": analysis_jobs.enqueue(connection, report_id)}
 
 
 @router.post("/reports/{report_id}/similarities", response_model=RelationshipGraph)

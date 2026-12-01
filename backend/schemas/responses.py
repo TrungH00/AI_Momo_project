@@ -86,6 +86,55 @@ class ReportDetail(ReportSummary):
     completeness: ReportCompleteness
     submitted_amount_vnd: int | None = None
     submitted_amount_known: bool = False
+    analysis_state: Literal["queued", "running", "done", "failed"] | None = None
+
+
+class AnalysisJob(BaseModel):
+    state: Literal["queued", "running", "done", "failed"] | None
+
+
+class QueueReport(BaseModel):
+    id: Identifier
+    source: Source
+    source_ref: str | None
+    title: str
+    status: ReportStatus
+
+
+class QueueEvidence(BaseModel):
+    report_id: Identifier
+    quote: str
+
+
+class QueueMember(BaseModel):
+    report: QueueReport
+    copies: list[QueueReport]
+    evidence: QueueEvidence | None = None
+
+
+class QueueIndicator(BaseModel):
+    kind: EntityKind
+    value: str
+    issuer: str
+
+
+class WorkItem(BaseModel):
+    id: str
+    kind: Literal["single", "duplicate", "linked"]
+    priority: Priority
+    created_at: str
+    report_count: int
+    indicator: QueueIndicator | None
+    needs_review: bool
+    members: list[QueueMember]
+
+
+class WorkQueuePage(BaseModel):
+    items: list[WorkItem]
+    total: int
+    limit: int
+    offset: int
+    pending_analysis: bool
 
 
 class ReportPage(BaseModel):

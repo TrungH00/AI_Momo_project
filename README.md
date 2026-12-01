@@ -4,9 +4,11 @@
 
 Nhóm mình xây FraudBridge để gom phản ánh nghi gian lận từ nhiều kênh vào một hàng chờ. Khách gửi lời kể và có thể đính kèm thông tin giao dịch, ảnh bằng chứng. Mã tra cứu giúp khách biết phản ánh đang ở bước nào và gửi thêm ảnh khi MoMo yêu cầu.
 
-Đội ngũ mở phản ánh để đọc lời kể, xem giao dịch và ảnh gốc. Khi chọn **Phân tích**, FraudBridge đọc chữ từ ảnh, trích số điện thoại, số tài khoản và đường dẫn, rồi hiển thị vai trò cùng nguồn của từng chi tiết. Định danh đọc từ ảnh chờ nhân viên mở ảnh gốc và xác nhận.
+**Report Hub** có hai cách xem. **Theo vụ việc** đưa bản gửi lại cùng nguồn vào một mục và gợi ý cụm có cùng bằng chứng. Nhân viên xem nguồn, tách phản ánh hoặc duyệt gom vào hồ sơ. **Từng phản ánh** mở trực tiếp lời kể, giao dịch và ảnh gốc.
 
-**Link Intelligence** phân biệt liên kết có bằng chứng ở hai phản ánh với gợi ý tương đồng thủ đoạn cần rà soát. Trong **Case Workspace**, nhân viên đối chiếu các điểm chung và thông tin riêng, hỏi theo hồ sơ để mở lại đoạn nguồn, rồi ghi kết luận và xuất Excel. Khách tra cứu được trạng thái mới.
+FraudBridge lưu phản ánh và cấp mã tra cứu trước khi đọc lời kể và ảnh ở nền. **Phân tích** hiển thị trạng thái hoặc kết quả trích số điện thoại, số tài khoản và đường dẫn. Định danh đọc từ ảnh chờ nhân viên mở ảnh gốc và xác nhận.
+
+**Link Intelligence** phân biệt liên kết có bằng chứng ở hai phản ánh với gợi ý tương đồng thủ đoạn cần rà soát. Bấm mã phản ánh để đọc bản gốc ngay trong đồ thị. Trong **Case Workspace**, nhân viên đối chiếu các điểm chung và thông tin riêng, hỏi theo hồ sơ để mở lại đoạn nguồn, rồi ghi kết luận và xuất Excel. Khách tra cứu được trạng thái mới.
 
 ## Thực thể và thuộc tính
 
@@ -18,6 +20,8 @@ Nhóm mình xây FraudBridge để gom phản ánh nghi gian lận từ nhiều 
 | **Hồ sơ xử lý**<br>`cases` | Mã hồ sơ, tên, trạng thái, kết luận, cách xử lý, thời điểm mở và chốt. |
 | **Danh sách theo dõi**<br>`blacklist` | Số điện thoại, tài khoản hoặc đường dẫn cần theo dõi, hồ sơ và bằng chứng làm căn cứ, thời điểm thêm. |
 | **Nhật ký xử lý**<br>`audit_logs` | Ai đã làm gì, khi nào, trên phản ánh hoặc hồ sơ nào. |
+| **Việc phân tích**<br>`analysis_jobs` | Phản ánh cần đọc, trạng thái chạy và số lần thử lại. |
+| **Tách khỏi cụm**<br>`work_queue_splits` | Phản ánh đã được tách khỏi đề xuất theo một bằng chứng cụ thể. |
 
 Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy được về lời kể hoặc ảnh của phản ánh nguồn.
 
@@ -41,7 +45,7 @@ Tại thư mục repo, dùng môi trường Python đã cài các thư viện tr
 .\.venv\Scripts\python.exe -m uvicorn backend.demo:create_demo --factory --host 127.0.0.1 --port 8000
 ```
 
-Mở `FB-1048` trong **Report Hub** để xem phản ánh gốc, rồi chọn **Phân tích → Xem liên kết**. Chọn một cặp có bằng chứng để xem đoạn nguồn hai phía hoặc bấm **Tìm theo thủ đoạn** để xem gợi ý cần xác minh. Từ liên kết có bằng chứng, chọn **Tạo hồ sơ** để thử bảng đối chiếu và hỏi theo hồ sơ. [Mở web](http://127.0.0.1:8000)
+Mở cụm **Cùng đường dẫn nghi vấn** trong **Report Hub → Theo vụ việc** để xem đoạn nguồn và duyệt gom. Chọn **Từng phản ánh → FB-1048 → Phân tích → Xem liên kết** để bấm vào hai mã trong đồ thị và xem bản gốc tại chỗ. [Mở web](http://127.0.0.1:8000)
 
 Dữ liệu mẫu nằm ở `data/web-demo/`. Bộ đọc ảnh Tesseract và mô hình ngữ nghĩa multilingual E5 chạy trên máy, với tệp mô hình ở `data/models/`. Copilot truy xuất các đoạn trong hồ sơ để trả lời kèm nguồn.
 
@@ -78,9 +82,13 @@ Dùng khóa vừa hiện trong **Authorize** để thử API của đội ngũ M
 | `POST /api/customer/reports/evidence` | Gửi ảnh kèm mã tra cứu và mã yêu cầu. |
 | `POST /api/inbox/reports` | Nhập phản ánh từ ứng dụng, email, bộ phận hỗ trợ hoặc đối tác. |
 | `GET /api/inbox/reports` | Lọc hàng chờ. |
+| `GET /api/inbox/work-queue` | Xem cụm đề xuất, bản gửi lại và phản ánh riêng chờ xử lý. |
+| `POST /api/inbox/work-queue/case` | Duyệt các phản ánh đã chọn vào hồ sơ. |
+| `POST /api/inbox/work-queue/split` | Tách phản ánh khỏi đề xuất theo bằng chứng đang xem. |
 | `PATCH /api/inbox/reports/{report_id}/triage` | Đánh dấu cấp bách hoặc điều chỉnh số tiền. |
 | `POST /api/inbox/reports/{report_id}/request-evidence` | Yêu cầu khách bổ sung ảnh. |
 | `POST /api/inbox/reports/{report_id}/analysis` | Đọc lời kể và ảnh, lưu định danh và đoạn nguồn. |
+| `GET`, `POST /api/inbox/reports/{report_id}/analysis-job` | Xem trạng thái hoặc yêu cầu phân tích nền. |
 | `PUT /api/inbox/reports/{report_id}/entities` | Ghi định danh và nguồn bằng chứng. |
 | `POST /api/inbox/reports/{report_id}/entities/{entity_id}/verify-image` | Xác nhận định danh đọc từ ảnh. |
 | `GET /api/inbox/reports/{report_id}/graph` | Xem liên kết và căn cứ từ mỗi phản ánh. |
@@ -94,6 +102,7 @@ Dùng khóa vừa hiện trong **Authorize** để thử API của đội ngũ M
 
 - **Chống trùng.** Giữ UUID v4 trong `Idempotency-Key` khi gửi lại, hoặc cặp `source`–`source_ref` khi nhập đa nguồn. Cùng khóa và dữ liệu trả mã cũ (`200`). Cùng khóa với dữ liệu khác trả `409`. Dùng chung `origin_ref` cho bản chuyển tiếp cùng gốc. Cặp có thể trùng được giữ riêng để rà soát và được loại khỏi liên kết trong đồ thị và Excel.
 - **Ưu tiên.** Cấp bách cộng 45 điểm. Đạt ngưỡng tiền cộng 30 điểm. Định danh có bằng chứng khớp Blacklist từ hồ sơ khác cộng 25 điểm. Mức `01` từ 45 điểm, `02` từ 25 đến 44, `03` dưới 25.
+- **Hàng chờ theo vụ việc.** Cụm lấy mức ưu tiên cao nhất và thời điểm tiếp nhận sớm nhất. Nhân viên duyệt mới tạo hồ sơ. Mỗi cụm dựa trên cùng một bằng chứng có nguồn ở từng phản ánh.
 - **Đối chiếu.** `evidence_backed` yêu cầu khớp định danh có vai trò `suspect` và có bằng chứng hai phía. Số tài khoản cần cùng mã ngân hàng `issuer`. Gợi ý tương đồng mang nhãn `unconfirmed_similarity`.
 
 </details>
@@ -103,6 +112,7 @@ Dùng khóa vừa hiện trong **Authorize** để thử API của đội ngũ M
 
 - **Dữ liệu.** Mặc định SQLite ở `data/fraudbridge.sqlite3` và ảnh ở `data/images/`. Ảnh JPEG, PNG hoặc WebP, tối đa 5 MiB và 25 MP mỗi ảnh, 5 ảnh mỗi lần gửi và 25 ảnh mỗi phản ánh. [Schema SQL](backend/core/schema.sql)
 - **Cấu hình.** `FB_DATA_DIR` đổi thư mục dữ liệu. `FB_HIGH_AMOUNT_VND` đổi ngưỡng tiền, mặc định 5.000.000 VND. `FB_STAFF_ACTOR` đặt tên hiển thị trong Audit Log bản demo.
+- **Phân tích nền.** `create_app` chạy một việc phân tích tại một thời điểm trên mỗi cơ sở dữ liệu. Đặt `FB_BACKGROUND_ANALYSIS=0` khi chạy API trong môi trường cần điều khiển từng việc phân tích.
 - **S3.** `FB_S3_BUCKET` chọn bucket riêng tư. `FB_S3_PREFIX` mặc định là `fraudbridge`. Có thể đặt `FB_S3_ENDPOINT_URL`. Cần quyền `GetObject`, `PutObject` và `DeleteObject` trong tiền tố đã chọn. Bản demo đã thử với kho S3 mô phỏng.
 - **Ghép AI.** Gắn `mount_core(app, Settings.from_env())`. Dùng `EntityInput` cho kết quả trích xuất. Văn bản cần `quote` khớp đoạn `[start_offset, end_offset)` trong `description` theo chỉ số Unicode Python. Với ảnh, dùng `attachment_id` và xác nhận nguồn. Lưu gợi ý tương đồng bằng `save_pattern_link(connection, PatternLink(...))` trong giao dịch ghi. Khi ghép xác thực, `staff_actor` nhận danh tính người xử lý. [Schema Python](backend/schemas/core.py)
 

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def utc_now() -> str:
@@ -35,7 +35,8 @@ class Database:
                 ddl = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
                 connection.executescript(ddl)
         with self.session(write=True) as connection:
-            if connection.execute("PRAGMA user_version").fetchone()[0] < 3:
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            if version < 3:
                 if not any(row["name"] == "analysis_json" for row in connection.execute("PRAGMA table_info(reports)")):
                     connection.execute(
                         "ALTER TABLE reports ADD COLUMN analysis_json TEXT CHECK (json_valid(analysis_json))"
@@ -46,6 +47,39 @@ class Database:
                            CHECK (method IN ('recorded', 'embedding'))"""
                     )
                 connection.execute("PRAGMA user_version = 3")
+            if version < 4:
+                connection.execute(
+                    """CREATE TABLE IF NOT EXISTS analysis_jobs (
+                           report_id TEXT PRIMARY KEY REFERENCES reports(id),
+                           state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed')),
+                           revision INTEGER NOT NULL DEFAULT 1,
+                           attempts INTEGER NOT NULL DEFAULT 0,
+                           available_at TEXT NOT NULL,
+                           lease_until TEXT,
+                           claim_token TEXT
+                       )"""
+                )
+                connection.execute(
+                    """CREATE INDEX IF NOT EXISTS analysis_jobs_ready_idx
+                           ON analysis_jobs(state, available_at)"""
+                )
+                connection.execute(
+                    """CREATE UNIQUE INDEX IF NOT EXISTS analysis_jobs_running_idx
+                           ON analysis_jobs(state) WHERE state = 'running'"""
+                )
+                connection.execute(
+                    """CREATE TABLE IF NOT EXISTS work_queue_splits (
+                           report_id TEXT NOT NULL REFERENCES reports(id),
+                           evidence_key TEXT NOT NULL,
+                           PRIMARY KEY (report_id, evidence_key)
+                       )"""
+                )
+                connection.execute(
+                    """INSERT OR IGNORE INTO analysis_jobs(report_id, state, available_at)
+                       SELECT id, 'queued', created_at FROM reports
+                       WHERE status <> 'resolved' AND analysis_json IS NULL"""
+                )
+                connection.execute("PRAGMA user_version = 4")
 
     @contextmanager
     def session(self, *, write: bool = False, snapshot: bool = False) -> Iterator[sqlite3.Connection]:

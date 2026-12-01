@@ -12,6 +12,7 @@ class Settings:
     s3_prefix: str = "fraudbridge"
     s3_endpoint_url: str | None = None
     staff_actor: str = "momo_staff"
+    run_analysis_worker: bool = True
 
     def __post_init__(self) -> None:
         if len(self.staff_key.encode()) < 32:
@@ -29,4 +30,5 @@ class Settings:
             s3_prefix=os.environ.get("FB_S3_PREFIX", "fraudbridge"),
             s3_endpoint_url=os.environ.get("FB_S3_ENDPOINT_URL") or None,
             staff_actor=os.environ.get("FB_STAFF_ACTOR", "momo_staff"),
+            run_analysis_worker=os.environ.get("FB_BACKGROUND_ANALYSIS", "1") == "1",
         )
