@@ -67,6 +67,7 @@ def create_demo():
 
 def main() -> None:
     from argparse import ArgumentParser
+    from sys import stderr
 
     import uvicorn
 
@@ -90,20 +91,25 @@ def main() -> None:
         probes = (
             (settings.gemini_model, lambda: gemini.precheck_report("Phản ánh giả lập về giao dịch.", ["amount"])),
             (settings.gemini_smart_model, lambda: gemini.ask_copilot(
-                "Biên nhận ghi gì?", [{"quote": "Biên nhận mẫu ghi đã thanh toán."}],
+                "Biên nhận ghi gì?", [{"quote": "Biên nhận mẫu ghi đã thanh toán."}], allow_fast_fallback=False,
             )),
             (settings.gemini_embed_model, lambda: gemini.find_similar_patterns(
                 ["Phản ánh thử nghiệm", "Báo cáo mẫu"],
             )),
         )
+        failures = False
         for model, probe in probes:
             try:
                 probe()
             except Exception as error:
                 code = getattr(error, "code", None)
                 status = f"HTTP {code}" if isinstance(code, int) else type(error).__name__
-                parser.exit(1, f"Gemini {model}: {status}.\n")
-            print(f"Gemini {model}: OK")
+                print(f"Gemini {model}: {status}.", file=stderr, flush=True)
+                failures = True
+            else:
+                print(f"Gemini {model}: OK", flush=True)
+        if failures:
+            parser.exit(1)
         return
 
     uvicorn.run("backend.demo:create_demo", factory=True, host="127.0.0.1", port=options.port)

@@ -56,7 +56,7 @@ Remove-Item Env:FB_AI_PROVIDER -ErrorAction SilentlyContinue
 
 Mở [FraudBridge trên máy](http://127.0.0.1:8001). Nếu để trống khóa, bỏ qua `--check-gemini` để chạy local với OCR Tesseract và E5. `/health` cho biết provider đã cấu hình. Lệnh `--check-gemini` gửi dữ liệu giả lập để kiểm tra quyền sử dụng cả ba model.
 
-Gemini nhận văn bản đã che các định danh nhận dạng được theo mẫu. Dùng dữ liệu giả lập khi kiểm thử cloud. Ảnh được đọc trên máy. Chỉ bật `FB_GEMINI_SEND_IMAGES=1` khi được phép gửi ảnh đến provider. Nếu một lời gọi Gemini lỗi, backend dùng xử lý local tương ứng.
+Gemini nhận văn bản đã che các định danh nhận dạng được theo mẫu. Dùng dữ liệu giả lập khi kiểm thử cloud. Ảnh được đọc trên máy. Chỉ bật `FB_GEMINI_SEND_IMAGES=1` khi được phép gửi ảnh đến provider. Khi Hydrogen hết thời gian hoặc gặp lỗi dịch vụ, Copilot thử Flash-Lite. Backend dùng xử lý local khi Gemini không trả được kết quả.
 
 Demo dùng dữ liệu ở `data/web-demo/`. SQLite tự nâng lên v5 khi khởi động. Có thể nạp thêm 12 phản ánh mẫu vào database riêng bằng `python -m scripts.seed_mock_data --data-dir data/ai-demo`.
 

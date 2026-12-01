@@ -199,6 +199,29 @@ class HieuIntegrationTest(unittest.TestCase):
         self.assertEqual(response.json()["entities"][0]["role"], "suspect")
         self.assertNotIn("private provider error", response.text)
 
+    def test_copilot_reuses_verified_sources_when_smart_model_is_unavailable(self):
+        models = self.models
+        models.responses["CopilotSources"] = {"citations": [0]}
+        generate = models.generate_content
+
+        class ServiceUnavailable(RuntimeError):
+            code = 503
+
+        def fail_smart(**kwargs):
+            if kwargs["model"] == self.settings.gemini_smart_model:
+                self.assertEqual(kwargs["config"]["thinking_config"], {"thinking_level": "low"})
+                raise ServiceUnavailable("provider unavailable")
+            return generate(**kwargs)
+
+        with patch.object(models, "generate_content", side_effect=fail_smart) as call:
+            ai = self.app.state.ai
+            source = {"quote": "Biên nhận mẫu ghi đã thanh toán."}
+            self.assertEqual(ai.ask_copilot("Biên nhận ghi gì?", [source]), [source])
+            self.assertEqual(call.call_count, 2)
+            self.assertEqual(models.content_models, [self.settings.gemini_model])
+            with self.assertRaises(ServiceUnavailable):
+                ai.ask_copilot("Biên nhận ghi gì?", [source], allow_fast_fallback=False)
+
     def test_docs_cors_and_seed(self):
         self.assertEqual(seed(self.settings.data_dir), 12)
         self.assertEqual(seed(self.settings.data_dir), 0)

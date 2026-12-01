@@ -57,16 +57,16 @@ class Gemini:
         contents = [json.dumps(data, ensure_ascii=False)]
         if image is not None:
             contents.append(image)
+        model = model or self.settings.gemini_model
+        config = {
+            "system_instruction": (PROMPTS / f"{prompt}.txt").read_text(encoding="utf-8"),
+            "response_mime_type": "application/json",
+            "response_json_schema": schema.model_json_schema(),
+        }
+        if prompt == "copilot" and model.removeprefix("models/") == "gemini-4-hydrogen":
+            config["thinking_config"] = {"thinking_level": "low"}
         self.reserve()
-        reply = self.models.generate_content(
-            model=model or self.settings.gemini_model,
-            contents=contents,
-            config={
-                "system_instruction": (PROMPTS / f"{prompt}.txt").read_text(encoding="utf-8"),
-                "response_mime_type": "application/json",
-                "response_json_schema": schema.model_json_schema(),
-            },
-        )
+        reply = self.models.generate_content(model=model, contents=contents, config=config)
         return schema.model_validate_json(reply.text)
 
     def extract_report(self, description: str) -> AIExtractionResult:
@@ -103,12 +103,21 @@ class Gemini:
         # Use strict dimension checks instead of silently truncating via zip.
         return [sum(a * b for a, b in zip(vectors[0], vector, strict=True)) for vector in vectors[1:]]
 
-    def ask_copilot(self, question: str, candidates: list[dict]) -> list[dict]:
+    def ask_copilot(self, question: str, candidates: list[dict], *, allow_fast_fallback: bool = True) -> list[dict]:
         masker = PIIMasker()
-        reply = self.structured("copilot", CopilotSources, {
+        data = {
             "question": masker.mask(question),
             "sources": [{"id": i, "quote": masker.mask(item["quote"])} for i, item in enumerate(candidates)],
-        }, model=self.settings.gemini_smart_model)
+        }
+        try:
+            reply = self.structured("copilot", CopilotSources, data, model=self.settings.gemini_smart_model)
+        except Exception as error:
+            code = getattr(error, "code", None)
+            if (not allow_fast_fallback or self.settings.gemini_smart_model == self.settings.gemini_model
+                    or code not in {429, 500, 502, 503, 504}):
+                raise
+            logger.warning("Copilot smart model unavailable (HTTP %s), using the fast model", code)
+            reply = self.structured("copilot", CopilotSources, data)
         if any(not 0 <= index < len(candidates) for index in reply.citations):
             raise ValueError("Unknown source returned")
         return [candidates[index] for index in dict.fromkeys(reply.citations)]
