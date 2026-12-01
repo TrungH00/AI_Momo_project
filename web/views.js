@@ -463,13 +463,18 @@ export function reportText(report, highlighting) {
 }
 
 export function analysisView(report, highlighting) {
-  const actions = [
+  const secondary = [
     report.status === "received" ? action("Bắt đầu xử lý", "triage", "check") : "",
     report.status !== "resolved" ? action("Yêu cầu ảnh", "request-evidence", "paperclip") : "",
     report.analysis ? action("Xuất Excel", "export-report", "download") : "",
-    link("Xem liên kết", `#links/${report.id}`, "links", "primary"),
-    report.case_id ? link("Mở hồ sơ", `#cases/${report.case_id}`, "folder") :
-      report.status !== "resolved" ? action("Tạo hồ sơ", "create-case", "plus") : "",
+    !report.case_id && report.status !== "resolved" ? action("Tạo hồ sơ để theo dõi", "create-case", "plus") : "",
+  ].join("");
+  const actions = [
+    secondary ? `<details class="analysis-options"><summary class="button">Thao tác khác</summary>
+      <div class="analysis-options-list">${secondary}</div></details>` : "",
+    link("Xem liên kết", `#links/${report.id}`, "links"),
+    report.case_id ? link(report.status === "resolved" ? "Xem kết quả xử lý" : "Mở hồ sơ", `#cases/${report.case_id}`, "folder", "primary") :
+      report.status !== "resolved" ? action("Chốt phản ánh", "close-report", "check", "primary") : "",
   ].join("");
   const highlight = `<label class="switch"><input id="highlight" type="checkbox" ${highlighting ? "checked" : ""}>Tô dấu</label>`;
   const list = report.entities.map((item) => entityButton(item)).join("");
@@ -485,11 +490,12 @@ export function analysisView(report, highlighting) {
   const analyzing = ["queued", "running"].includes(report.analysis_state);
   const extract = !analyzing && report.status !== "resolved"
     ? action(analysis || report.analysis_state === "failed" ? "Phân tích lại" : "Đọc lời kể và ảnh", "extract", "spark", "small") : "";
-  return `${link("Phản ánh gốc", `#reports/${report.id}`, "left", "small ghost back")}
+  return `${link("Hàng chờ phản ánh", "#reports", "left", "small ghost back")}
     ${reportContext(report, actions)}
     <div class="analysis-grid">
       <section class="panel analysis-card">
-        ${panelHead("Phản ánh gốc", "file", highlight)}
+        ${panelHead("Phản ánh gốc", "file", `<div class="panel-actions">
+          ${link("Mở bản gốc", `#reports/${report.id}`, "", "small ghost")}${highlight}</div>`)}
         <div class="panel-body">
           <div class="report-text" id="report-text">${reportText(report, highlighting)}</div>
           <div class="metadata"><span class="badge neutral">${esc(report.transaction_ref || "Chưa có mã giao dịch")}</span>
@@ -632,7 +638,7 @@ export function connectionDetails(report, graph, selection) {
     <div class="inline-actions">
       ${reportPreviewButton("Mở phản ánh liên quan", related, "button small")}
       ${report.case_id ? link("Mở hồ sơ", `#cases/${report.case_id}`, "folder", "small primary") :
-        exact && report.status !== "resolved" ? action("Tạo hồ sơ", "create-case", "plus", "small accent", related) : ""}
+        exact && report.status !== "resolved" ? action("Gom vào hồ sơ", "create-case", "plus", "small accent", related) : ""}
     </div>`;
 }
 
@@ -706,6 +712,11 @@ export function caseDetail(item, comparison) {
       <div class="panel-actions">${action("Xuất Excel", "export", "download")}
         ${item.status === "open" ? action("Chốt hồ sơ", "close-case", "check", "primary") : ""}</div>
     </div>
+    ${item.resolution ? `<section class="panel">
+      ${panelHead("Kết quả xử lý", "check")}
+      <div class="panel-body"><strong>${esc(outcomes[item.outcome])}</strong>
+        <p class="resolution-copy">${esc(item.resolution)}</p></div>
+    </section>` : ""}
     <div class="case-detail-grid">
       <section class="panel">
         ${panelHead("Đối chiếu bằng chứng", "links")}
@@ -740,7 +751,6 @@ export function caseDetail(item, comparison) {
           `<a href="#reports/${esc(report.id)}" class="member"><span class="entity-icon report">${icon("file")}</span>
             <span class="grow"><strong>${esc(subject(report))}</strong><small>${esc(ref(report))} · ${esc(sourceLabel(report.source))}</small></span>
             ${badge(report.priority, priorities)}</a>`).join("")}
-          ${item.resolution ? `<div class="detail-message"><strong>${esc(outcomes[item.outcome])}</strong><br>${esc(item.resolution)}</div>` : ""}
         </div>
       </section>
       <details class="panel case-audit">

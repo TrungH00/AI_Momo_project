@@ -696,18 +696,50 @@ function closeCase() {
   const eligible = caseComparison.groups.flatMap((group) => {
     if (group.role !== "suspect" || (group.kind === "bank_account" && !group.issuer)) return [];
     const source = group.sources.find((item) => item.verified && item.entity_id);
-    return source ? [`<label class="check-choice"><input type="checkbox" name="blacklist_entity_ids" value="${esc(source.entity_id)}">
-      <span>${esc(group.value)}${group.issuer ? ` · ${esc(group.issuer)}` : ""}</span></label>`] : [];
+    return source ? [{ id: source.entity_id, value: group.value, issuer: group.issuer }] : [];
   });
-  openDialog("Chốt hồ sơ", `<form class="form" data-form="close-case" data-id="${selectedCase.id}">
+  openResolution("close-case", selectedCase, eligible);
+}
+
+function closeReport() {
+  const eligible = new Map();
+  for (const item of report.entities) {
+    if (!item.verified || item.role !== "suspect" || (item.kind === "bank_account" && !item.issuer)) continue;
+    const key = JSON.stringify([item.kind, item.normalized_value, item.issuer]);
+    if (!eligible.has(key)) eligible.set(key, { id: item.id, value: item.normalized_value, issuer: item.issuer });
+  }
+  openResolution("close-report", report, [...eligible.values()]);
+}
+
+function openResolution(kind, item, eligible) {
+  const single = kind === "close-report";
+  const title = single ? "Chốt phản ánh" : "Chốt hồ sơ";
+  openDialog(title, `<form class="form" data-form="${kind}" data-id="${item.id}">
+    ${single ? `<p class="section-note">${esc(ref(item))} · ${esc(subject(item))}</p>` : ""}
+    ${single && item.evidence_request ? '<p class="detail-message">Phản ánh đang chờ ảnh. Chốt sẽ kết thúc yêu cầu bổ sung.</p>' : ""}
     <label class="field">Kết luận<select class="select" name="outcome" id="case-outcome" required>
+      ${single ? '<option value="" disabled selected>Chọn kết luận</option>' : ""}
       <option value="inconclusive">Chưa đủ căn cứ</option><option value="no_fraud">Không phát hiện gian lận</option>
       <option value="confirmed_fraud">Xác nhận gian lận</option></select></label>
     <label class="field">Nội dung xử lý<textarea name="resolution" required maxlength="2000"></textarea></label>
     ${eligible.length ? `<fieldset class="choice-list" id="blacklist-choices" hidden disabled>
-      <legend>Thêm vào danh sách theo dõi</legend>${eligible.join("")}</fieldset>` : ""}
-    ${formActions("Chốt hồ sơ")}
+      <legend>Thêm vào danh sách theo dõi</legend>${eligible.map(({ id, value, issuer }) =>
+        `<label class="check-choice"><input type="checkbox" name="blacklist_entity_ids" value="${esc(id)}">
+          <span>${esc(value)}${issuer ? ` · ${esc(issuer)}` : ""}</span></label>`).join("")}</fieldset>` : ""}
+    ${formActions(single ? "Xác nhận chốt" : title)}
   </form>`);
+}
+
+async function saveResolution(url, data, message) {
+  await api(url, {
+    method: "POST", json: {
+      outcome: data.get("outcome"), resolution: data.get("resolution").trim(),
+      blacklist_entity_ids: data.getAll("blacklist_entity_ids"),
+    },
+  });
+  dialog.close();
+  showToast(message);
+  await renderPage(false);
 }
 
 function download(blob, filename) {
@@ -847,6 +879,7 @@ const actions = {
   "case-filter": (id) => { caseFilter = id || ""; render(caseList(caseRows, caseFilter)); },
   "create-case": newCase,
   "close-case": closeCase,
+  "close-report": closeReport,
   "suggest-question": (question, button) => {
     const form = button.closest("form");
     form.elements.question.value = question;
@@ -1035,17 +1068,8 @@ const forms = {
     showToast("Đã gom các phản ánh vào hồ sơ.");
     location.hash = `cases/${item.id}`;
   },
-  "close-case": async (data, id) => {
-    await api(`${caseUrl(id)}/close`, {
-      method: "POST", json: {
-        outcome: data.get("outcome"), resolution: data.get("resolution").trim(),
-        blacklist_entity_ids: data.getAll("blacklist_entity_ids"),
-      },
-    });
-    dialog.close();
-    showToast("Đã chốt hồ sơ.");
-    await renderPage(false);
-  },
+  "close-case": (data, id) => saveResolution(`${caseUrl(id)}/close`, data, "Đã chốt hồ sơ."),
+  "close-report": (data, id) => saveResolution(`${reportUrl(id)}/close`, data, "Đã chốt phản ánh."),
   "ask-case": async (data, id) => {
     const answer = document.querySelector("#case-answer");
     answer.hidden = false;
@@ -1097,8 +1121,20 @@ switchOptions.addEventListener("click", (event) => {
 });
 document.addEventListener("click", (event) => {
   if (!nav.contains(event.target)) expandSwitcher(false);
+  const options = document.querySelector(".analysis-options[open]");
+  if (options && (!options.contains(event.target) || event.target.closest(".analysis-options-list button"))) {
+    options.open = false;
+  }
 });
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !dialog.open) {
+    const options = document.querySelector(".analysis-options[open]");
+    if (options) {
+      const focused = options.contains(document.activeElement);
+      options.open = false;
+      if (focused) options.querySelector("summary").focus();
+    }
+  }
   if (event.key === "Escape" && !switchOptions.inert) {
     expandSwitcher(false);
     switchCurrent.focus();

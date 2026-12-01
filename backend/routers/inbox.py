@@ -11,7 +11,8 @@ from backend.models.local import ModelUnavailable
 from backend.models.records import attachments
 from backend.routers.customer import AmountVnd, ReportText, RequestKey, TransactionRef, report_form
 from backend.schemas.core import (
-    AnalysisBatchInput, EntitiesInput, Identifier, Priority, Reference, ReportStatus, RequestEvidence, Source, TriageInput,
+    AnalysisBatchInput, CloseCase, EntitiesInput, Identifier, Priority, Reference, ReportStatus, RequestEvidence, Source,
+    TriageInput,
     SplitWorkItem, WorkCaseInput,
 )
 from backend.schemas.responses import (
@@ -102,6 +103,14 @@ def triage(request: Request, report_id: Identifier, payload: TriageInput, actor:
     state = request.app.state
     with state.database.session(write=True) as connection:
         inbox.triage(connection, report_id, payload.urgent, payload.amount_vnd, actor)
+        return inbox.report_detail(connection, report_id, state.settings.high_amount_vnd)
+
+
+@router.post("/reports/{report_id}/close", response_model=ReportDetail)
+def close_report(request: Request, report_id: Identifier, payload: CloseCase, actor: Staff):
+    state = request.app.state
+    with state.database.session(write=True) as connection:
+        case.close_single_report(connection, report_id, payload, actor)
         return inbox.report_detail(connection, report_id, state.settings.high_amount_vnd)
 
 

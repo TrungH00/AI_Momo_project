@@ -405,6 +405,49 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(workbook["Reports"].max_row, 3)
         self.assertNotIn("lookup_code", [cell.value for cell in workbook["Reports"][1]])
 
+    def test_direct_report_closure_is_atomic_and_retry_safe(self):
+        report = self.submit("Cần chốt phản ánh riêng.")
+        report_id = report["id"]
+        path = f"/api/inbox/reports/{report_id}/close"
+        decision = {"outcome": "no_fraud", "resolution": "Đã đối chiếu thông tin giao dịch."}
+        self.assertEqual(self.client.post(path, json=decision).status_code, 401)
+        invalid = {"outcome": "confirmed_fraud", "resolution": "Kiểm tra", "blacklist_entity_ids": ["a" * 32]}
+        self.assertEqual(self.client.post(path, headers=STAFF, json=invalid).status_code, 422)
+        self.assertEqual(self.tracking(report)["step"], 1)
+        self.assertIsNone(self.detail(report)["case_id"])
+        with self.db.session() as connection:
+            self.assertEqual(connection.execute("SELECT count(*) FROM cases").fetchone()[0], 0)
+
+        response = self.client.post(path, headers=STAFF, json=decision)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.tracking(report)["step"], 3)
+        case_id = response.json()["case_id"]
+        case_path = f"/api/cases/{case_id}"
+        saved = self.client.get(case_path, headers=STAFF).json()
+        self.assertEqual((saved["status"], saved["outcome"], saved["resolution"]),
+                         ("closed", decision["outcome"], decision["resolution"]))
+        self.assertEqual([item["id"] for item in saved["reports"]], [report_id])
+        self.assertEqual(self.client.get(f"{case_path}/export", headers=STAFF).status_code, 200)
+        self.assertEqual(self.client.post(path, headers=STAFF, json=decision).json()["case_id"], case_id)
+        self.assertEqual(self.client.post(path, headers=STAFF, json=dict(decision, resolution="Kết luận khác")).status_code, 409)
+        with self.db.session() as connection:
+            self.assertEqual(connection.execute("SELECT count(*) FROM cases").fetchone()[0], 1)
+            self.assertEqual(connection.execute("SELECT count(*) FROM audit_logs WHERE action = 'case_closed'").fetchone()[0], 1)
+
+    def test_direct_report_closure_leaves_existing_group_open(self):
+        reports = [self.submit("Phản ánh thứ nhất"), self.submit("Phản ánh thứ hai")]
+        group = self.client.post("/api/cases", headers=STAFF, json={
+            "title": "Hồ sơ chung", "report_ids": [item["id"] for item in reports],
+        })
+        self.assertEqual(group.status_code, 201, group.text)
+        response = self.client.post(f"/api/inbox/reports/{reports[0]['id']}/close", headers=STAFF, json={
+            "outcome": "inconclusive", "resolution": "Rà soát từng phản ánh.",
+        })
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual([self.tracking(item)["step"] for item in reports], [2, 2])
+        case_id = group.json()["id"]
+        self.assertEqual(self.client.get(f"/api/cases/{case_id}", headers=STAFF).json()["status"], "open")
+
     def test_schema_and_openapi(self):
         self.db.initialize()
         with self.db.session() as connection:

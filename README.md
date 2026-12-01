@@ -34,6 +34,8 @@ Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy đư�
 3. **Đối chiếu.** SQLite v5 dò bản gửi trùng và định danh có nguồn. Embedding của Hiếu gợi ý thủ đoạn tương đồng để nhân viên xác minh. Nhân viên duyệt hồ sơ, ghi kết luận và xuất Excel.
 4. **Hỏi theo hồ sơ.** Copilot dùng Gemini Hydrogen để chọn đoạn nguồn đã lưu trong hồ sơ, rồi hiển thị bằng chứng để nhân viên mở lại.
 
+**Phản ánh riêng.** Trong AI Analysis, bấm **Chốt phản ánh**, chọn kết luận, ghi nội dung xử lý rồi xác nhận. Hệ thống tự lưu hồ sơ và chuyển phản ánh sang **Đã xử lý**. Các thao tác nhận xử lý hoặc yêu cầu ảnh nằm trong **Thao tác khác**. Với phản ánh đã vào hồ sơ chung, dùng **Mở hồ sơ** để chốt theo vụ việc.
+
 ## Chạy web demo
 
 Tại thư mục repo, dùng Python 3.12 và chạy các lệnh chuẩn bị một lần. Nếu đã có `.venv` hoạt động, bỏ qua lệnh tạo môi trường.
@@ -93,6 +95,7 @@ Dùng khóa vừa hiện trong **Authorize** để thử API của đội ngũ M
 | `GET /api/inbox/reports` | Lọc hàng chờ. |
 | `POST /api/inbox/analysis-batch` | Đưa các phản ánh đã chọn vào hàng đợi dùng chung. |
 | `GET /api/inbox/analysis-batch` | Theo dõi tiến độ và liên kết giữa các phản ánh được chọn. |
+| `POST /api/inbox/reports/{report_id}/close` | Chốt một phản ánh riêng và lưu hồ sơ trong cùng giao dịch. |
 | `GET /api/inbox/work-queue` | Xem cụm đề xuất, bản gửi lại và phản ánh riêng chờ xử lý. |
 | `POST /api/inbox/work-queue/case` | Duyệt các phản ánh đã chọn vào hồ sơ. |
 | `POST /api/inbox/work-queue/split` | Tách phản ánh khỏi đề xuất theo bằng chứng đang xem. |

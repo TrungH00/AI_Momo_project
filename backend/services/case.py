@@ -70,6 +70,20 @@ def create_case(connection: sqlite3.Connection, title: str, report_ids: list[str
     return case_id
 
 
+def close_single_report(connection: sqlite3.Connection, report_id: str, decision: CloseCase, actor: str) -> None:
+    report = get_report(connection, report_id)
+    case_id = report["case_id"]
+    if case_id is None:
+        title = report["description"].strip().splitlines()[0][:160].rstrip()
+        case_id = create_case(connection, title, [report_id], actor)
+    else:
+        member_count = connection.execute("SELECT count(*) FROM reports WHERE case_id = ?", (case_id,)).fetchone()[0]
+        if report["status"] != "resolved" or member_count != 1:
+            raise HTTPException(409, detail="Phản ánh đã vào hồ sơ. Mở hồ sơ để xử lý.")
+
+    close_case(connection, case_id, decision, actor)
+
+
 def close_case(connection: sqlite3.Connection, case_id: str, decision: CloseCase, actor: str) -> None:
     case = get_case(connection, case_id)
     entity_ids = sorted(set(decision.blacklist_entity_ids))
