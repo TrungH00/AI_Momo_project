@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.local/
+.venv-backend/
+/AI_Momo_project/
+.DS_Store
+.env
+.env.*
+__pycache__/
+*.py[cod]
+*.sqlite3*
