@@ -1,5 +1,5 @@
 import {
-  action, analysisView, batchResults, batchView, caseAnswerView, caseDetail, caseList, caseRef, connectionDetails, dialogView, esc,
+  action, analysisView, batchProgress, batchResults, batchView, caseAnswerView, caseDetail, caseList, caseRef, connectionDetails, dialogView, esc,
   formActions, graphPlot, hubView, icon, linkReportView, linksView, overviewCaption, overviewView, pages, ref, reportList,
   reportPicker, reportText, settingsView, sourceView, sources, statusTabs, statuses, subject, workGroup, workList,
 } from "./views.js";
@@ -63,10 +63,14 @@ const previewUrls = [];
 const checkedDrafts = new WeakMap();
 
 function route() {
-  const [name, id = ""] = location.hash.slice(1).split("/");
+  const [name, id = "", context = "", linkType = ""] = location.hash.slice(1).split("/");
   if (!Object.hasOwn(pages, name)) return { name: "reports", id: "" };
   if (name === "analysis" && id === "batch" && batchIds.length) return { name, id };
-  return { name, id: name !== "settings" && /^[a-f0-9]{32}$/.test(id) ? id : "" };
+  const peer = name === "links" && /^[a-f0-9]{32}$/.test(context) ? context : "";
+  return {
+    name, id: name !== "settings" && /^[a-f0-9]{32}$/.test(id) ? id : "",
+    peer, linkType, fromBatch: batchIds.length > 0 && ((name === "analysis" && context === "batch") || Boolean(peer)),
+  };
 }
 
 async function api(url, options = {}) {
@@ -288,13 +292,17 @@ async function renderPage(scroll = true) {
           }
         }
       }
-      content = analysisView(report, highlighting);
+      content = analysisView(report, highlighting, current.fromBatch);
     } else if (name === "links") {
       const data = await Promise.all([api(reportUrl(id), { signal }), api(`${reportUrl(id)}/graph`, { signal })]);
       if (signal.aborted) return;
       [report, graph] = data;
-      selectedLink = graph.links[0]?.id || "";
-      content = linksView(report, graph, selectedLink);
+      const pair = current.peer ? graph.links.find((entry) =>
+        entry.link_type === current.linkType && [entry.left_report_id, entry.right_report_id].includes(current.peer),
+      ) : graph.links[0];
+      selectedLink = pair?.id || "";
+      if (current.peer && !pair) showToast("Liên kết này đã thay đổi.");
+      content = linksView(report, graph, selectedLink, current.fromBatch);
     } else if (id) {
       const data = await Promise.all([api(caseUrl(id), { signal }), api(`${caseUrl(id)}/comparison`, { signal })]);
       if (signal.aborted) return;
@@ -381,10 +389,17 @@ function watchBatch(signal) {
       if (signal.aborted) return;
       if (JSON.stringify(batch) !== JSON.stringify(latest)) {
         const target = document.querySelector("#batch-results");
-        if (!target.contains(document.activeElement)) {
-          batch = latest;
-          target.innerHTML = batchResults(batch);
-          document.querySelector("#batch-retry").hidden = !batch.items.some(({ state }) => state === "failed");
+        const focused = target.contains(document.activeElement) ? document.activeElement : null;
+        const previousProgress = batchProgress(batch);
+        batch = latest;
+        target.innerHTML = batchResults(batch);
+        const progress = batchProgress(batch);
+        if (progress !== previousProgress) document.querySelector("#batch-progress").innerHTML = progress;
+        if (focused) {
+          [...target.querySelectorAll("a, button")].find((control) =>
+            control.tagName === focused.tagName && control.getAttribute("href") === focused.getAttribute("href")
+              && control.dataset.action === focused.dataset.action,
+          )?.focus({ preventScroll: true });
         }
       }
     } catch (error) {
@@ -856,7 +871,7 @@ const actions = {
     const job = await api(`${reportUrl(id)}/analysis-job`, { method: "POST", signal });
     if (signal.aborted) return;
     report.analysis_state = job.state;
-    render(analysisView(report, highlighting));
+    render(analysisView(report, highlighting, current.fromBatch));
     watchAnalysis(id, signal);
   },
   "find-similar": async (_, button) => {
@@ -870,7 +885,7 @@ const actions = {
       const similar = graph.links.find((pair) => pair.method === "embedding");
       selectedLink = similar?.id || graph.links[0]?.id || "";
       closeLinkReport();
-      render(linksView(report, graph, selectedLink));
+      render(linksView(report, graph, selectedLink, current.fromBatch));
       showToast(similar ? "Đã tìm được gợi ý theo thủ đoạn." : "Chưa tìm được gợi ý phù hợp.");
     } finally {
       button.innerHTML = original;

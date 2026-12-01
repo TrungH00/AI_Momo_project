@@ -104,6 +104,7 @@ class BatchAnalysisLink(BaseModel):
     left_report_id: Identifier
     right_report_id: Identifier
     link_type: Literal["evidence_backed", "unconfirmed_similarity"]
+    evidence_kinds: list[EntityKind]
 
 
 class BatchAnalysisResult(BaseModel):

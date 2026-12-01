@@ -106,8 +106,8 @@ class HieuIntegrationTest(unittest.TestCase):
         self.assertNotIn("123456789012", self.models.requests[0][1][0])
 
     def test_batch_analysis_tracks_reports_and_returns_only_selected_connections(self):
-        first = self.submit("Lời kể thứ nhất.\nSố người gọi: 0900 000 213")
-        second = self.submit("Lời kể thứ hai.\nSố người gọi: 0900 000 213")
+        first = self.submit("Lời kể thứ nhất.\nSố người gọi: 0900 000 213\nLink được gửi: https://batch-test.invalid/xac-minh")
+        second = self.submit("Lời kể thứ hai.\nSố người gọi: 0900 000 213\nLink được gửi: https://batch-test.invalid/xac-minh")
         outside = self.submit("Lời kể ngoài lượt phân tích.\nSố người gọi: 0900 000 213")
         closed = self.submit("Phản ánh đã được xử lý.")
         state = self.app.state
@@ -133,7 +133,8 @@ class HieuIntegrationTest(unittest.TestCase):
         self.assertEqual(view.status_code, 200, view.text)
         self.assertEqual([row["state"] for row in view.json()["items"]], ["done", "done", "resolved", "missing"])
         self.assertEqual(view.json()["links"], [
-            {"left_report_id": min(first, second), "right_report_id": max(first, second), "link_type": "evidence_backed"},
+            {"left_report_id": min(first, second), "right_report_id": max(first, second),
+             "link_type": "evidence_backed", "evidence_kinds": ["phone", "url"]},
         ])
         self.assertNotIn(outside, view.text)
         self.assertEqual(self.models.content_models, [self.settings.gemini_model] * 3)

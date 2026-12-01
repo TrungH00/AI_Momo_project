@@ -216,40 +216,67 @@ export function reportList(data, view, selected) {
   return `${view === "cards" ? reportCards(data.items) : reportTable(data.items, selected)}${pagination(data, "phản ánh")}`;
 }
 
+const evidenceList = new Intl.ListFormat("vi");
+
+export function batchProgress(batch) {
+  const total = batch.items.length;
+  const done = batch.items.filter(({ state }) => state === "done").length;
+  const pending = batch.items.some(({ state }) => state === "queued" || state === "running");
+  return `<span class="batch-progress-text ${done === total ? "complete" : ""}">
+    ${done === total ? icon("check") : ""}<span><strong class="numbers">${done}/${total}</strong> đã phân tích</span>
+    </span>${pending ? `<progress aria-label="Tiến độ phân tích" value="${done}" max="${total}"></progress>` : ""}`;
+}
+
 export function batchResults(batch) {
   const labels = {
-    queued: ["Đang chờ", "amber"], running: ["Đang phân tích", "blue"], done: ["Đã phân tích", "green"],
+    queued: ["Đang chờ", "amber"], running: ["Đang phân tích", "blue"],
     failed: ["Cần thử lại", "red"], resolved: ["Đã xử lý", "neutral"], missing: ["Không tìm thấy", "neutral"],
     idle: ["Chưa phân tích", "neutral"],
   };
   const byId = new Map(batch.items.map((item) => [item.id, item]));
   const rows = batch.items.map((item) => {
-    const [label, tone] = labels[item.state];
-    return `<li class="batch-row"><div><strong>${esc(ref(item))}</strong>
-      ${item.title ? `<span>${esc(item.title)}</span>` : ""}</div>
-      <div><span class="badge ${tone}">${label}</span>
-      ${item.title ? link("Mở phân tích", `#analysis/${item.id}`, "spark", "small") : ""}</div></li>`;
+    const status = labels[item.state];
+    const content = `<span class="batch-report-copy"><span class="batch-code">${esc(ref(item))}</span>
+      ${item.title ? `<strong>${esc(item.title)}</strong>` : ""}</span>
+      ${status ? `<span class="badge ${status[1]}">${status[0]}</span>` : ""}`;
+    return `<li>${item.title ? `<a class="batch-entry batch-report" href="#analysis/${item.id}/batch">
+      ${content}<span class="batch-chevron">${icon("right")}</span></a>` :
+      `<div class="batch-entry batch-report">${content}</div>`}</li>`;
   }).join("");
   const matches = batch.links.map((pair) => {
     const left = byId.get(pair.left_report_id), right = byId.get(pair.right_report_id);
     const confirmed = pair.link_type === "evidence_backed";
-    return `<li class="batch-row"><div><a href="#links/${left.id}">${esc(ref(left))}</a>
-      <span>và</span><a href="#links/${right.id}">${esc(ref(right))}</a></div>
-      <span class="badge ${confirmed ? "green" : "violet"}">${confirmed ? "Có bằng chứng" : "Cần xác minh"}</span></li>`;
+    const evidence = (pair.evidence_kinds || []).map((kind) => kinds[kind]?.toLocaleLowerCase("vi")).filter(Boolean);
+    const reason = confirmed ? (evidence.length ? `Cùng ${evidenceList.format(evidence)}` : "") : "Tương đồng thủ đoạn";
+    return `<li><a class="batch-entry batch-pair" href="#links/${left.id}/${right.id}/${pair.link_type}">
+      <span class="batch-pair-copy"><strong>${esc(ref(left))} <span class="muted" aria-hidden="true">↔</span>
+        ${esc(ref(right))}</strong>${reason ? `<small>${esc(reason)}</small>` : ""}</span>
+      <span class="badge ${confirmed ? "green" : "violet"}">${confirmed ? "Có bằng chứng" : "Cần xác minh"}</span>
+      <span class="batch-chevron">${icon("right")}</span></a></li>`;
   }).join("");
   const pending = batch.items.some(({ state }) => state === "queued" || state === "running");
-  return `<ul class="batch-rows">${rows}</ul>
-    <div class="batch-matches"><h3>Đối chiếu trong lượt này</h3>
-      ${matches ? `<ul class="batch-rows">${matches}</ul>` : `<p class="section-note">${pending ? "Đang chờ kết quả phân tích." : "Chưa ghi nhận liên kết giữa các phản ánh đã chọn."}</p>`}
-    </div>`;
+  const failed = batch.items.some(({ state }) => state === "failed");
+  const emptyText = pending ? "Đang đối chiếu các phản ánh đã chọn…" :
+    failed ? "Chưa có liên kết trong các kết quả hiện có." : "Chưa tìm thấy liên kết giữa các phản ánh.";
+  return `<section class="panel batch-panel">
+      ${panelHead("Kết quả đối chiếu", "links")}
+      ${matches ? `<ul class="batch-rows">${matches}</ul>` :
+        `<p class="batch-empty section-note">${emptyText}</p>`}
+    </section>
+    <section class="panel batch-panel">
+      ${panelHead("Phản ánh đã chọn", "file", failed ? action("Thử lại mục lỗi", "retry-batch", "refresh", "small") : "")}
+      <ul class="batch-rows">${rows}</ul>
+    </section>`;
 }
 
 export function batchView(batch) {
-  const retry = batch.items.some(({ state }) => state === "failed");
-  return `<a class="back-link" href="#reports">${icon("left")} Hàng chờ phản ánh</a>
-    <section class="panel">${panelHead("Phân tích nhiều phản ánh", "spark")}
-    <div class="panel-body"><div id="batch-results">${batchResults(batch)}</div>
-      <div class="batch-tools" id="batch-retry" ${retry ? "" : "hidden"}>${action("Thử lại mục lỗi", "retry-batch", "refresh", "small")}</div></div></section>`;
+  return `<div class="batch-workspace">
+    ${link("Hàng chờ phản ánh", "#reports", "left", "small ghost back")}
+    <section class="panel batch-header">
+      ${panelHead("Phân tích nhiều phản ánh", "spark", `<div id="batch-progress" role="status">${batchProgress(batch)}</div>`)}
+    </section>
+    <div id="batch-results" class="batch-grid">${batchResults(batch)}</div>
+  </div>`;
 }
 
 function pagination(data, unit) {
@@ -462,7 +489,7 @@ export function reportText(report, highlighting) {
   return output + esc(text.slice(position).join(""));
 }
 
-export function analysisView(report, highlighting) {
+export function analysisView(report, highlighting, fromBatch = false) {
   const secondary = [
     report.status === "received" ? action("Bắt đầu xử lý", "triage", "check") : "",
     report.status !== "resolved" ? action("Yêu cầu ảnh", "request-evidence", "paperclip") : "",
@@ -490,7 +517,8 @@ export function analysisView(report, highlighting) {
   const analyzing = ["queued", "running"].includes(report.analysis_state);
   const extract = !analyzing && report.status !== "resolved"
     ? action(analysis || report.analysis_state === "failed" ? "Phân tích lại" : "Đọc lời kể và ảnh", "extract", "spark", "small") : "";
-  return `${link("Hàng chờ phản ánh", "#reports", "left", "small ghost back")}
+  return `${fromBatch ? link("Lượt phân tích", "#analysis/batch", "left", "small ghost back") :
+    link("Hàng chờ phản ánh", "#reports", "left", "small ghost back")}
     ${reportContext(report, actions)}
     <div class="analysis-grid">
       <section class="panel analysis-card">
@@ -642,21 +670,23 @@ export function connectionDetails(report, graph, selection) {
     </div>`;
 }
 
-export function linksView(report, graph, selection) {
+export function linksView(report, graph, selection, fromBatch = false) {
   const options = connections(graph).map((pair) => {
     const other = graph.nodes.find((node) => node.id === relatedId(report, pair));
     const label = pair.evidence ? kinds[pair.evidence[0].kind] : "Tương đồng thủ đoạn";
     return `<option value="${esc(pair.id)}" ${pair.id === selection ? "selected" : ""}>${esc(ref(other))} · ${esc(label)}</option>`;
   }).join("");
   const find = report.status !== "resolved" ? action("Tìm theo thủ đoạn", "find-similar", "search", "small") : "";
-  return `${link("AI Analysis", `#analysis/${report.id}`, "left", "small ghost back")}
+  return `${fromBatch ? link("Lượt phân tích", "#analysis/batch", "left", "small ghost back") :
+    link("AI Analysis", `#analysis/${report.id}`, "left", "small ghost back")}
     ${reportContext(report, "", true)}
     <div class="links-grid">
       <section class="panel">
         ${panelHead("Đồ thị quan hệ", "links", find)}
         <div class="panel-body">
           ${options ? `<label class="field graph-select">Cặp đang xem
-            <select class="select" id="connection-selector">${options}</select></label>` : ""}
+            <select class="select" id="connection-selector">${selection ? "" : '<option value="" selected disabled>Chọn liên kết</option>'}
+              ${options}</select></label>` : ""}
           <div id="connection-graph">${graphPlot(report, graph, selection)}</div>
           <div class="graph-legend"><span><i></i> Có bằng chứng</span><span><i class="dashed"></i> Cần xác minh</span></div>
         </div>

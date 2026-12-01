@@ -1,3 +1,4 @@
+import json
 import logging
 import sqlite3
 from contextlib import contextmanager
@@ -65,13 +66,16 @@ def batch_status(connection: sqlite3.Connection, report_ids: list[str], *, submi
     links = []
     if len(comparable) > 1:
         selected = ", ".join("?" for _ in comparable)
-        links = [dict(row) for row in connection.execute(
-            f"""SELECT DISTINCT left_report_id, right_report_id, link_type
-                FROM visible_report_links
-                WHERE left_report_id IN ({selected}) AND right_report_id IN ({selected})
-                ORDER BY link_type, left_report_id, right_report_id""",
+        rows = connection.execute(
+            f"""SELECT l.left_report_id, l.right_report_id, l.link_type,
+                       json_group_array(DISTINCT e.kind) FILTER (WHERE e.kind IS NOT NULL) AS evidence_kinds
+                FROM visible_report_links l LEFT JOIN entities e ON e.id = l.left_entity_id
+                WHERE l.left_report_id IN ({selected}) AND l.right_report_id IN ({selected})
+                GROUP BY l.left_report_id, l.right_report_id, l.link_type
+                ORDER BY l.link_type, l.left_report_id, l.right_report_id""",
             comparable + comparable,
-        )]
+        )
+        links = [dict(row, evidence_kinds=sorted(json.loads(row["evidence_kinds"]))) for row in rows]
     return {"items": items, "links": links}
 
 
