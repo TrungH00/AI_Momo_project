@@ -3,6 +3,7 @@ const icons = {
   spark: '<path d="M12 3l2.1 6.9L21 12l-6.9 2.1L12 21l-2.1-6.9L3 12l6.9-2.1z"/><path d="M19 3v4m-2-2h4"/>',
   links: '<circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="m6.4 6.4 3.5 3.5m4.2 0 3.5-3.5m-3.5 7.7 3.5 3.5"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 11h18"/>',
+  settings: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="var(--switch-fill, white)"/><circle cx="15" cy="12" r="2" fill="var(--switch-fill, white)"/><circle cx="10" cy="18" r="2" fill="var(--switch-fill, white)"/>',
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h4M9 12h6m-6 4h6"/>',
   chart: '<path d="M3 3v17h18M7 15l4-5 4 2 5-6"/>',
   pie: '<path d="M11 3a9 9 0 1 0 10 10H11z"/><path d="M14 3v7h7a8 8 0 0 0-7-7z"/>',
@@ -30,6 +31,7 @@ export const pages = {
   analysis: ["AI Analysis", "spark"],
   links: ["Link Intelligence", "links"],
   cases: ["Case Workspace", "folder"],
+  settings: ["Settings", "settings"],
 };
 export const sources = {
   in_app: ["Trong ứng dụng", "#9eff1f"],
@@ -331,10 +333,36 @@ function attachmentsView(report) {
     </button>`).join("")}</div>`;
 }
 
-export function sourceView(report) {
+function otherReportsView(items) {
+  if (!items.length) return "";
+  return `<section class="other-reports" aria-labelledby="other-reports-title">
+    <h2 id="other-reports-title">Phản ánh khác</h2>
+    <div class="other-reports-list">${items.map((item) => `<a class="other-report" href="#reports/${esc(item.id)}">
+      <span class="other-report-meta"><span>${esc(ref(item))}</span>${badge(item.status)}</span>
+      <strong>${esc(subject(item))}</strong>
+      <span class="other-report-source">${esc(sourceLabel(item.source))}</span>
+    </a>`).join("")}</div>
+  </section>`;
+}
+
+export function sourceView(report, otherReports) {
   return `${link("Hàng chờ phản ánh", "#reports", "left", "small ghost back")}
     ${reportContext(report, action("Phân tích", "start-analysis", "spark", "accent", report.id))}
+    ${otherReportsView(otherReports)}
     ${sourceContent(report)}`;
+}
+
+export function settingsView(preferences) {
+  return `<section class="panel settings-panel">
+    ${panelHead("Hiển thị", "settings")}
+    <div class="panel-body preferences">
+      <label class="field">Kiểu mặc định của Report Hub<select class="select" id="default-queue-view">
+        <option value="table" ${preferences.queueView === "table" ? "selected" : ""}>Dạng bảng</option>
+        <option value="cards" ${preferences.queueView === "cards" ? "selected" : ""}>Dạng thẻ</option>
+      </select></label>
+      <label class="switch"><input type="checkbox" id="reduce-motion" ${preferences.reduceMotion ? "checked" : ""}>Giảm chuyển động</label>
+    </div>
+  </section>`;
 }
 
 export function linkReportView(report) {

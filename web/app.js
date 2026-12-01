@@ -1,18 +1,26 @@
 import {
   action, analysisView, caseAnswerView, caseDetail, caseList, caseRef, connectionDetails, dialogView, esc,
   formActions, graphPlot, hubView, icon, linkReportView, linksView, overviewCaption, overviewView, pages, ref, reportList,
-  reportPicker, reportText, sourceView, sources, statusTabs, statuses, subject, workGroup, workList,
+  reportPicker, reportText, settingsView, sourceView, sources, statusTabs, statuses, subject, workGroup, workList,
 } from "./views.js";
 
 const screen = document.querySelector("#screen");
 const nav = document.querySelector("#navigation");
+const switchCurrent = document.querySelector("#switch-current");
+const switchOptions = document.querySelector("#switch-options");
 const title = document.querySelector("#screen-title");
 const topActions = document.querySelector("#screen-actions");
 const dialog = document.querySelector("#dialog");
 const toast = document.querySelector("#toast");
 const LIMIT = 8;
+const QUICK_REPORTS = 4;
+const preferences = {
+  queueView: localStorage.getItem("fraudbridge-queue-view") === "cards" ? "cards" : "table",
+  reduceMotion: localStorage.getItem("fraudbridge-reduce-motion") === "true",
+};
+document.documentElement.classList.toggle("reduce-motion", preferences.reduceMotion);
 const hub = {
-  q: "", days: 14, mode: "reports", view: "table", offset: 0, status: "", source: "", priority: "",
+  q: "", days: 14, mode: "reports", view: preferences.queueView, offset: 0, status: "", source: "", priority: "",
   duplicates: false, review: false, filters: false, metricsOpen: false,
 };
 const messages = {
@@ -36,12 +44,13 @@ let formKey = "";
 let pendingAnalysis = "";
 let linkPreviewRequest, linkPreviewOpener;
 let previewObserver;
+let reportCount;
 const previewUrls = [];
 
 function route() {
   const [name, id = ""] = location.hash.slice(1).split("/");
   if (!Object.hasOwn(pages, name)) return { name: "reports", id: "" };
-  return { name, id: /^[a-f0-9]{32}$/.test(id) ? id : "" };
+  return { name, id: name !== "settings" && /^[a-f0-9]{32}$/.test(id) ? id : "" };
 }
 
 async function api(url, options = {}) {
@@ -82,12 +91,43 @@ function showToast(message, error = false) {
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 3600);
 }
 
+function expandSwitcher(expanded) {
+  switchCurrent.setAttribute("aria-expanded", String(expanded));
+  switchOptions.inert = !expanded;
+}
+
+function switcherContent(name) {
+  const [label, graphic] = pages[name];
+  const count = name === "reports" ? '<span class="switch-count" hidden></span>' : "";
+  return `<span class="switch-content">${icon(graphic)}<span>${label}</span></span>${count}`;
+}
+
+function syncReportCount(total) {
+  if (Number.isSafeInteger(total)) reportCount = total;
+  const badge = nav.querySelector(".switch-count");
+  if (!badge || reportCount === undefined) return;
+  badge.textContent = reportCount > 99 ? "99+" : reportCount;
+  badge.title = `${reportCount} phản ánh`;
+  badge.parentElement.setAttribute("aria-label", `Report Hub, ${reportCount} phản ánh`);
+  badge.hidden = false;
+}
+
 function navigation() {
-  nav.innerHTML = Object.entries(pages).map(([name, [label, graphic]]) => {
+  if (switchCurrent.dataset.section !== current.name) {
+    if (switchOptions.contains(document.activeElement)) switchCurrent.focus();
+    expandSwitcher(false);
+    switchCurrent.dataset.section = current.name;
+    switchCurrent.removeAttribute("aria-label");
+    switchCurrent.innerHTML = switcherContent(current.name);
+    switchOptions.innerHTML = Object.keys(pages).filter((name) => current.name !== name).map((name) =>
+      `<a class="switch-option" data-section="${name}" href="#${name}">${switcherContent(name)}</a>`).join("");
+  }
+  for (const option of switchOptions.querySelectorAll("[data-section]")) {
+    const name = option.dataset.section;
     const id = ["analysis", "links"].includes(name) && lastReport ? `/${lastReport}` : "";
-    return `<a class="nav-link" href="#${name}${id}" ${current.name === name ? 'aria-current="page"' : ""}>
-      ${icon(graphic)}<span>${label}</span></a>`;
-  }).join("");
+    option.href = `#${name}${id}`;
+  }
+  syncReportCount();
   const [label, graphic] = pages[current.name];
   title.innerHTML = `<span class="page-icon">${icon(graphic)}</span><h1>${label}</h1>`;
   topActions.innerHTML = current.name === "reports" && !current.id
@@ -167,24 +207,39 @@ async function renderPage(scroll = true) {
   const { signal } = navigationRequest;
   current = route();
   const { name, id } = current;
-  if (id && name !== "cases") lastReport = id;
+  if (id && ["reports", "analysis", "links"].includes(name)) lastReport = id;
   navigation();
   screen.setAttribute("aria-busy", "true");
-  screen.innerHTML = '<div class="loading" aria-label="Đang tải"><div class="skeleton"></div><div class="skeleton"></div></div>';
+  screen.inert = true;
+  const showLoading = () => {
+    if (!signal.aborted) screen.innerHTML = '<div class="loading" aria-label="Đang tải"><div class="skeleton"></div><div class="skeleton"></div></div>';
+  };
+  const loading = setTimeout(showLoading, screen.hasChildNodes() ? 160 : 0);
   if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
+  if (name !== "reports" && reportCount === undefined) {
+    api("/api/inbox/reports?limit=1", { signal }).then((data) => {
+      if (!signal.aborted) syncReportCount(data.total);
+    }).catch(() => {});
+  }
   try {
     let content;
     if (name === "reports" && id) {
-      const item = await api(reportUrl(id), { signal });
+      const [item, queue] = await Promise.all([api(reportUrl(id), { signal }),
+        api(`/api/inbox/reports?limit=${QUICK_REPORTS + 1}`, { signal }).catch(() => null)]);
       if (signal.aborted) return;
       report = item;
-      content = sourceView(report);
+      syncReportCount(queue?.total);
+      const others = queue?.items.filter((item) => item.id !== report.id).slice(0, QUICK_REPORTS) || [];
+      content = sourceView(report, others);
     } else if (name === "reports") {
       const stats = api(`/api/workspace/overview?days=${hub.days}`, { signal }).catch(() => null);
       const data = await Promise.all([stats, loadHubListing(signal)]);
       if (signal.aborted) return;
       [overview, listing] = data;
+      syncReportCount(overview ? Object.values(overview.statuses).reduce((total, count) => total + count, 0) : undefined);
       content = hubView(overview, listing, hub);
+    } else if (name === "settings") {
+      content = settingsView(preferences);
     } else if ((name === "analysis" || name === "links") && !id) {
       const items = await api("/api/inbox/reports?limit=30", { signal });
       content = reportPicker(items.items, name);
@@ -232,6 +287,9 @@ async function renderPage(scroll = true) {
     if (signal.aborted) return;
     render(`<section class="panel error-state"><strong>Chưa tải được dữ liệu</strong><p>${esc(error.message)}</p>
       ${action("Thử lại", "reload", "refresh")}<a class="button ghost" href="#reports">Về Report Hub</a></section>`);
+  } finally {
+    clearTimeout(loading);
+    if (!signal.aborted) screen.inert = false;
   }
 }
 
@@ -303,6 +361,7 @@ async function refreshChart() {
     const data = await api(`/api/workspace/overview?days=${hub.days}`, { signal });
     if (signal.aborted) return;
     overview = data;
+    syncReportCount(Object.values(data.statuses).reduce((total, count) => total + count, 0));
     const holdingPeriod = document.activeElement?.id === "period";
     document.querySelector("#overview").innerHTML = overviewView(data, hub.days);
     document.querySelector("#metrics-caption").textContent = overviewCaption(data, hub.days);
@@ -676,6 +735,15 @@ document.addEventListener("click", async (event) => {
 
 document.addEventListener("change", (event) => {
   const { id, value, checked } = event.target;
+  if (id === "default-queue-view") {
+    preferences.queueView = hub.view = value;
+    localStorage.setItem("fraudbridge-queue-view", value);
+  }
+  if (id === "reduce-motion") {
+    preferences.reduceMotion = checked;
+    localStorage.setItem("fraudbridge-reduce-motion", String(checked));
+    document.documentElement.classList.toggle("reduce-motion", checked);
+  }
   if (id === "connection-selector") changeSelection(value);
   if (id === "intake-source") {
     const importer = value !== "in_app";
@@ -818,6 +886,16 @@ document.addEventListener("submit", async (event) => {
 document.querySelector(".skip-link").addEventListener("click", (event) => {
   event.preventDefault();
   document.querySelector("#workspace-content").focus();
+});
+switchCurrent.addEventListener("click", () => expandSwitcher(switchOptions.inert));
+document.addEventListener("click", (event) => {
+  if (!nav.contains(event.target)) expandSwitcher(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !switchOptions.inert) {
+    expandSwitcher(false);
+    switchCurrent.focus();
+  }
 });
 dialog.addEventListener("close", () => { if (!dialog.open) revokeImage(); });
 screen.addEventListener("toggle", (event) => {
