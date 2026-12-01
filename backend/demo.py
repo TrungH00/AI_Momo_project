@@ -12,11 +12,6 @@ from backend.app import create_app
 from backend.core.dependencies import staff_actor
 from backend.core.settings import Settings
 from backend.demo_data import seed_demo
-from backend.schemas.core import Identifier
-from backend.schemas.responses import EntityList
-from backend.services.inbox import get_report
-from backend.services.intelligence import extract_identifiers
-from backend.services.matching import replace_entities
 
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -66,14 +61,53 @@ def create_demo():
             "sources": sources,
         }
 
-    @app.post("/api/workspace/reports/{report_id}/extract", response_model=EntityList)
-    def extract(report_id: Identifier, actor: Annotated[str, Depends(local_staff)]):
-        with app.state.database.session(write=True) as connection:
-            report = get_report(connection, report_id, writable=True)
-            if connection.execute("SELECT 1 FROM entities WHERE report_id = ?", (report_id,)).fetchone():
-                raise HTTPException(409, "Phản ánh đã có định danh. Mở lại để xem kết quả.")
-            items = extract_identifiers(report["description"])
-            return {"items": replace_entities(connection, report_id, items, actor)}
-
     app.mount("/", StaticFiles(directory=WEB, html=True), name="workspace")
     return app
+
+
+def main() -> None:
+    from argparse import ArgumentParser
+
+    import uvicorn
+
+    parser = ArgumentParser(description="Run the local FraudBridge demo.")
+    parser.add_argument("--port", type=int, default=8001)
+    parser.add_argument("--check-gemini", action="store_true", help="Test the configured models with synthetic text.")
+    options = parser.parse_args()
+    env_file = Path(".env")
+    if env_file.is_file():
+        from dotenv import load_dotenv
+
+        load_dotenv(env_file)
+
+    if options.check_gemini:
+        from backend.ai.client import Gemini
+
+        settings = Settings.from_env(staff_key=secrets.token_urlsafe(32))
+        if settings.ai_provider != "gemini":
+            parser.exit(1, "Gemini chưa bật. Điền GEMINI_API_KEY trong .env và kiểm tra FB_AI_PROVIDER.\n")
+        gemini = Gemini(settings)
+        probes = (
+            (settings.gemini_model, lambda: gemini.precheck_report("Phản ánh giả lập về giao dịch.", ["amount"])),
+            (settings.gemini_smart_model, lambda: gemini.ask_copilot(
+                "Biên nhận ghi gì?", [{"quote": "Biên nhận mẫu ghi đã thanh toán."}],
+            )),
+            (settings.gemini_embed_model, lambda: gemini.find_similar_patterns(
+                ["Phản ánh thử nghiệm", "Báo cáo mẫu"],
+            )),
+        )
+        for model, probe in probes:
+            try:
+                probe()
+            except Exception as error:
+                code = getattr(error, "code", None)
+                status = f"HTTP {code}" if isinstance(code, int) else type(error).__name__
+                parser.exit(1, f"Gemini {model}: {status}.\n")
+            print(f"Gemini {model}: OK")
+        return
+
+    uvicorn.run("backend.demo:create_demo", factory=True, host="127.0.0.1", port=options.port)
+
+
+if __name__ == "__main__":
+    main()

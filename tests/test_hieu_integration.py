@@ -25,6 +25,7 @@ STAFF = {"X-Staff-Key": KEY}
 class FakeModels:
     def __init__(self):
         self.requests = []
+        self.content_models = []
         self.embeddings = []
         self.responses = {}
         self.error = None
@@ -32,6 +33,7 @@ class FakeModels:
     def generate_content(self, *, contents, config, model):
         name = config["response_json_schema"]["title"]
         self.requests.append((name, contents))
+        self.content_models.append(model)
         if self.error:
             raise self.error
         return SimpleNamespace(text=json.dumps(self.responses[name]))
@@ -103,6 +105,39 @@ class HieuIntegrationTest(unittest.TestCase):
         self.assertIn(entity["quote"], description)
         self.assertNotIn("123456789012", self.models.requests[0][1][0])
 
+    def test_batch_analysis_tracks_reports_and_returns_only_selected_connections(self):
+        first = self.submit("Lời kể thứ nhất.\nSố người gọi: 0900 000 213")
+        second = self.submit("Lời kể thứ hai.\nSố người gọi: 0900 000 213")
+        outside = self.submit("Lời kể ngoài lượt phân tích.\nSố người gọi: 0900 000 213")
+        closed = self.submit("Phản ánh đã được xử lý.")
+        state = self.app.state
+        with state.database.session(write=True) as connection:
+            connection.execute("UPDATE reports SET status = 'resolved' WHERE id = ?", (closed,))
+        self.models.responses["AIExtractionResult"] = {
+            "scam_pattern": "other", "scam_summary": "Hai lời kể về cuộc gọi.", "missing_info": [], "entities": [],
+        }
+
+        path = "/api/inbox/analysis-batch"
+        missing = "0" * 32
+        ids = [first, second, first, closed, missing]
+        self.assertEqual(self.client.post(path, json={"report_ids": ids}).status_code, 401)
+        self.assertEqual(self.client.get(path, headers=STAFF).status_code, 422)
+        self.assertEqual(self.client.post(path, headers=STAFF, json={"report_ids": [first] * 21}).status_code, 422)
+        queued = self.client.post(path, headers=STAFF, json={"report_ids": ids})
+        self.assertEqual(queued.status_code, 202, queued.text)
+        self.assertEqual([row["state"] for row in queued.json()["items"]], ["queued", "queued", "resolved", "missing"])
+        for _ in range(3):
+            self.assertTrue(process_one(state.database, state.storage, self.settings.high_amount_vnd, ai=state.ai))
+        self.assertFalse(process_one(state.database, state.storage, self.settings.high_amount_vnd, ai=state.ai))
+        view = self.client.get(path, headers=STAFF, params={"report_ids": ids})
+        self.assertEqual(view.status_code, 200, view.text)
+        self.assertEqual([row["state"] for row in view.json()["items"]], ["done", "done", "resolved", "missing"])
+        self.assertEqual(view.json()["links"], [
+            {"left_report_id": min(first, second), "right_report_id": max(first, second), "link_type": "evidence_backed"},
+        ])
+        self.assertNotIn(outside, view.text)
+        self.assertEqual(self.models.content_models, [self.settings.gemini_model] * 3)
+
     def test_ocr_requires_opt_in_and_preserves_attachment_review(self):
         image = io.BytesIO()
         Image.new("RGB", (32, 32), "white").save(image, format="PNG")
@@ -148,6 +183,7 @@ class HieuIntegrationTest(unittest.TestCase):
         self.assertEqual(citation["report_id"], first)
         self.assertIn(citation["quote"], description)
         self.assertNotIn("nằm ngoài hồ sơ", self.models.requests[-1][1][0])
+        self.assertEqual(self.models.content_models[-1], self.settings.gemini_smart_model)
         self.models.responses["CopilotSources"] = {"citations": [-1, 23]}
         with patch("backend.models.local.embed", side_effect=local.ModelUnavailable("offline")):
             response = self.client.post(route, headers=STAFF, json={"question": "Mô tả cuộc gọi."})
@@ -166,7 +202,9 @@ class HieuIntegrationTest(unittest.TestCase):
     def test_docs_cors_and_seed(self):
         self.assertEqual(seed(self.settings.data_dir), 12)
         self.assertEqual(seed(self.settings.data_dir), 0)
-        app = create_app(replace(self.settings, ai_provider="gemini", expose_docs=False, allowed_origins=("https://staff.invalid",)))
+        with self.assertRaisesRegex(ValueError, "GEMINI_API_KEY"):
+            replace(self.settings, ai_provider="gemini")
+        app = create_app(replace(self.settings, expose_docs=False, allowed_origins=("https://staff.invalid",)))
         with TestClient(app) as client:
             self.assertEqual(client.get("/health").json()["ai_provider"], "local")
             self.assertEqual(client.get("/docs").status_code, 404)

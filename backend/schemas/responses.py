@@ -93,6 +93,24 @@ class AnalysisJob(BaseModel):
     state: Literal["queued", "running", "done", "failed"] | None
 
 
+class BatchAnalysisItem(BaseModel):
+    id: Identifier
+    source_ref: str | None = None
+    title: str | None = None
+    state: Literal["queued", "running", "done", "failed", "resolved", "missing", "idle"]
+
+
+class BatchAnalysisLink(BaseModel):
+    left_report_id: Identifier
+    right_report_id: Identifier
+    link_type: Literal["evidence_backed", "unconfirmed_similarity"]
+
+
+class BatchAnalysisResult(BaseModel):
+    items: list[BatchAnalysisItem]
+    links: list[BatchAnalysisLink]
+
+
 class QueueReport(BaseModel):
     id: Identifier
     source: Source

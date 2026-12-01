@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.ai.client import Gemini, fallback
+from backend.ai.client import Gemini
 from backend.core.database import Database
 from backend.core.rate_limit import PreCheckLimit
 from backend.core.settings import Settings
@@ -18,11 +18,7 @@ def mount_core(app: FastAPI, settings: Settings) -> None:
     app.state.settings = settings
     app.state.database = database
     app.state.storage = S3Storage(settings) if settings.s3_bucket else LocalStorage(settings.data_dir / "images")
-    app.state.ai = (
-        fallback(lambda: Gemini(settings), None)
-        if settings.ai_provider == "gemini" and settings.gemini_api_key and not settings.gemini_api_key.startswith("dien_api_key")
-        else None
-    )
+    app.state.ai = Gemini(settings) if settings.ai_provider == "gemini" else None
     app.state.precheck_limit = PreCheckLimit()
 
     if settings.allowed_origins:

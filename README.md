@@ -4,7 +4,7 @@
 
 Nhóm mình xây FraudBridge để gom phản ánh nghi gian lận từ nhiều kênh vào một hàng chờ. Khách gửi lời kể và có thể đính kèm thông tin giao dịch, ảnh bằng chứng. Mã tra cứu giúp khách biết phản ánh đang ở bước nào và gửi thêm ảnh khi MoMo yêu cầu.
 
-**Report Hub** có hai cách xem. **Theo vụ việc** đưa bản gửi lại cùng nguồn vào một mục và gợi ý cụm có cùng bằng chứng. Nhân viên xem nguồn, tách phản ánh hoặc duyệt gom vào hồ sơ. **Từng phản ánh** mở trực tiếp lời kể, giao dịch và ảnh gốc.
+**Report Hub** có hai cách xem. **Theo vụ việc** gom bản gửi lại cùng nguồn và gợi ý cụm có cùng bằng chứng. Nhân viên xem nguồn, tách phản ánh hoặc duyệt gom vào hồ sơ. Trong **Từng phản ánh → Dạng bảng**, có thể chọn tối đa 20 phản ánh rồi bấm **AI Analytics**. Màn hình phân tích hiển thị trạng thái từng mục và các liên kết đã ghi nhận giữa những mục đã chọn.
 
 FraudBridge lưu phản ánh và cấp mã tra cứu trước khi đọc lời kể và ảnh ở nền. **Phân tích** hiển thị trạng thái hoặc kết quả trích số điện thoại, số tài khoản và đường dẫn. Định danh đọc từ ảnh chờ nhân viên mở ảnh gốc và xác nhận.
 
@@ -29,40 +29,36 @@ Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy đư�
 
 ![Lưu đồ FraudBridge từ tiếp nhận phản ánh, bổ sung ảnh và đối chiếu bằng chứng đến chốt hồ sơ](docs/FraudBridge-Core-Workflow.png)
 
-## Chạy và tích hợp
+1. **Tiếp nhận.** Đức lưu bản gốc, ảnh và mã tra cứu. Pre-check của Hiếu gợi ý thông tin còn thiếu trước khi khách gửi.
+2. **Phân tích.** Hàng đợi SQLite điều phối từng phản ánh. Gemini Flash-Lite đọc lời kể, OCR đọc ảnh, backend kiểm tra đoạn trích và lưu về phản ánh gốc.
+3. **Đối chiếu.** SQLite v5 dò bản gửi trùng và định danh có nguồn. Embedding của Hiếu gợi ý thủ đoạn tương đồng để nhân viên xác minh. Nhân viên duyệt hồ sơ, ghi kết luận và xuất Excel.
+4. **Hỏi theo hồ sơ.** Copilot dùng Gemini Hydrogen để chọn đoạn nguồn đã lưu trong hồ sơ, rồi hiển thị bằng chứng để nhân viên mở lại.
 
-<details>
-<summary>Tích hợp AI của Hieu</summary>
+## Chạy web demo
 
-Bản web dùng xử lý local mặc định. Pre-check gợi ý trường có thể bổ sung trước khi gửi phản ánh. Người gửi vẫn có thể tiếp tục ngay ở lần xác nhận kế tiếp. API AI đi qua luồng tiếp nhận, phân tích nền, liên kết và hồ sơ đang có.
-
-Để dùng Gemini trong môi trường đã được phép xử lý dữ liệu, cài `requirements-gemini.txt`, đặt `FB_AI_PROVIDER=gemini` và `GEMINI_API_KEY`. Có thể đặt `GEMINI_MODEL_FAST` và `GEMINI_EMBED_MODEL` để chọn model được cấp quyền. `/health` cho biết provider đã được cấu hình. Khi provider gặp lỗi, các thao tác dùng kết quả xử lý local. Ảnh được đọc local trước. Chỉ bật `FB_GEMINI_SEND_IMAGES=1` nếu ảnh bằng chứng được phép gửi cho Gemini. Việc che số điện thoại, số tài khoản, email và URL theo mẫu không ẩn danh toàn bộ lời kể.
-
-Pre-check giới hạn theo IP và toàn tiến trình. Gemini có giới hạn riêng theo tiến trình. Cấu hình `ALLOWED_ORIGINS` bằng danh sách origin cụ thể nếu triển khai frontend khác origin. Đặt `FB_DOCS=0` để tắt Swagger, ReDoc và OpenAPI công khai. Các thiết lập có thể truyền qua môi trường hoặc qua `--env-file` của Uvicorn.
-
-Để nạp 12 phản ánh tổng hợp vào một thư mục dữ liệu riêng, chạy `python -m scripts.seed_mock_data --data-dir data/ai-demo`. Chạy lại giữ nguyên các phản ánh đã có. Kiểm thử ngầm bằng `python -m unittest discover -s tests -v`. Nhóm test tích hợp dùng phản hồi Gemini mô phỏng.
-
-</details>
-
-<details>
-<summary>Chạy web demo</summary>
-
-Tại thư mục repo, dùng môi trường Python đã cài các thư viện trong `requirements.txt`. Chuẩn bị bộ đọc ảnh tiếng Việt và mô hình tìm tương đồng một lần trước khi chạy.
+Tại thư mục repo, dùng Python 3.12 và chạy các lệnh chuẩn bị một lần. Nếu đã có `.venv` hoạt động, bỏ qua lệnh tạo môi trường.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-ai.txt
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-ai.txt -r requirements-gemini.txt
 .\.venv\Scripts\python.exe -m backend.models.local
 ```
 
+Để bật Gemini, sao chép `.env.example` thành `.env` nếu chưa có, rồi điền khóa riêng vào `GEMINI_API_KEY`. File `.env` được Git bỏ qua. Mỗi máy dùng khóa riêng khi thử local. Khi chạy trên máy chủ, đặt khóa trong biến môi trường của host. [Tạo khóa ở Google AI Studio](https://aistudio.google.com/apikey)
+
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn backend.demo:create_demo --factory --host 127.0.0.1 --port 8000
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+Remove-Item Env:FB_AI_PROVIDER -ErrorAction SilentlyContinue
+.\.venv\Scripts\python.exe -m backend.demo --check-gemini
+.\.venv\Scripts\python.exe -m backend.demo
 ```
 
-**Report Hub** mở **Từng phản ánh** mặc định. Chọn **FB-1048 → Phân tích → Xem liên kết**, rồi bấm vào hai mã trong đồ thị để xem bản gốc tại chỗ. Chuyển sang **Theo vụ việc** và mở cụm **Cùng đường dẫn nghi vấn** để xem đoạn nguồn và duyệt gom. [Mở web](http://127.0.0.1:8000)
+Mở [FraudBridge trên máy](http://127.0.0.1:8001). Nếu để trống khóa, bỏ qua `--check-gemini` để chạy local với OCR Tesseract và E5. `/health` cho biết provider đã cấu hình. Lệnh `--check-gemini` gửi dữ liệu giả lập để kiểm tra quyền sử dụng cả ba model.
 
-Dữ liệu mẫu nằm ở `data/web-demo/`. Bộ đọc ảnh Tesseract và mô hình ngữ nghĩa multilingual E5 chạy trên máy, với tệp mô hình ở `data/models/`. Copilot truy xuất các đoạn trong hồ sơ để trả lời kèm nguồn.
+Gemini nhận văn bản đã che các định danh nhận dạng được theo mẫu. Dùng dữ liệu giả lập khi kiểm thử cloud. Ảnh được đọc trên máy. Chỉ bật `FB_GEMINI_SEND_IMAGES=1` khi được phép gửi ảnh đến provider. Nếu một lời gọi Gemini lỗi, backend dùng xử lý local tương ứng.
 
-</details>
+Demo dùng dữ liệu ở `data/web-demo/`. SQLite tự nâng lên v5 khi khởi động. Có thể nạp thêm 12 phản ánh mẫu vào database riêng bằng `python -m scripts.seed_mock_data --data-dir data/ai-demo`.
 
 <details>
 <summary>Chạy API và kiểm thử</summary>
@@ -95,6 +91,8 @@ Dùng khóa vừa hiện trong **Authorize** để thử API của đội ngũ M
 | `POST /api/customer/reports/evidence` | Gửi ảnh kèm mã tra cứu và mã yêu cầu. |
 | `POST /api/inbox/reports` | Nhập phản ánh từ ứng dụng, email, bộ phận hỗ trợ hoặc đối tác. |
 | `GET /api/inbox/reports` | Lọc hàng chờ. |
+| `POST /api/inbox/analysis-batch` | Đưa các phản ánh đã chọn vào hàng đợi dùng chung. |
+| `GET /api/inbox/analysis-batch` | Theo dõi tiến độ và liên kết giữa các phản ánh được chọn. |
 | `GET /api/inbox/work-queue` | Xem cụm đề xuất, bản gửi lại và phản ánh riêng chờ xử lý. |
 | `POST /api/inbox/work-queue/case` | Duyệt các phản ánh đã chọn vào hồ sơ. |
 | `POST /api/inbox/work-queue/split` | Tách phản ánh khỏi đề xuất theo bằng chứng đang xem. |

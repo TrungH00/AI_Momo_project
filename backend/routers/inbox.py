@@ -11,11 +11,12 @@ from backend.models.local import ModelUnavailable
 from backend.models.records import attachments
 from backend.routers.customer import AmountVnd, ReportText, RequestKey, TransactionRef, report_form
 from backend.schemas.core import (
-    EntitiesInput, Identifier, Priority, Reference, ReportStatus, RequestEvidence, Source, TriageInput,
+    AnalysisBatchInput, EntitiesInput, Identifier, Priority, Reference, ReportStatus, RequestEvidence, Source, TriageInput,
     SplitWorkItem, WorkCaseInput,
 )
 from backend.schemas.responses import (
-    AnalysisJob, CaseDetail, EntityList, EntityView, RelationshipGraph, ReportDetail, ReportPage, Submitted, WorkQueuePage,
+    AnalysisJob, BatchAnalysisResult, CaseDetail, EntityList, EntityView, RelationshipGraph, ReportDetail, ReportPage,
+    Submitted, WorkQueuePage,
 )
 from backend.services import analysis_jobs, case, inbox, intelligence, matching, work_queue
 from backend.services.export import EXCEL, export_report
@@ -170,6 +171,18 @@ def get_analysis_job(request: Request, report_id: Identifier, actor: Staff):
     with request.app.state.database.session(snapshot=True) as connection:
         row = inbox.get_report(connection, report_id)
         return {"state": inbox.analysis_state(connection, report_id) if row["status"] != "resolved" else None}
+
+
+@router.post("/analysis-batch", response_model=BatchAnalysisResult, status_code=202)
+def queue_batch(request: Request, payload: AnalysisBatchInput, actor: Staff):
+    with request.app.state.database.session(write=True) as connection:
+        return analysis_jobs.batch_status(connection, payload.report_ids, submit=True)
+
+
+@router.get("/analysis-batch", response_model=BatchAnalysisResult)
+def get_batch(request: Request, actor: Staff, report_ids: Annotated[list[Identifier], Query(min_length=1, max_length=20)]):
+    with request.app.state.database.session(snapshot=True) as connection:
+        return analysis_jobs.batch_status(connection, report_ids)
 
 
 @router.post("/reports/{report_id}/analysis-job", response_model=AnalysisJob, status_code=202)

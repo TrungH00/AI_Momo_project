@@ -33,6 +33,48 @@ def enqueue(connection: sqlite3.Connection, report_id: str, *, new_evidence: boo
     return connection.execute("SELECT state FROM analysis_jobs WHERE report_id = ?", (report_id,)).fetchone()[0]
 
 
+def batch_status(connection: sqlite3.Connection, report_ids: list[str], *, submit: bool = False) -> dict:
+    ids = list(dict.fromkeys(report_ids))
+    slots = ", ".join("?" for _ in ids)
+    records = {
+        row["id"]: row for row in connection.execute(
+            f"""SELECT r.id, r.source_ref, r.description, r.status, j.state,
+                       r.analysis_json IS NOT NULL AS analyzed
+                FROM reports r LEFT JOIN analysis_jobs j ON j.report_id = r.id
+                WHERE r.id IN ({slots})""",
+            ids,
+        )
+    }
+    items = []
+    comparable = []
+    for report_id in ids:
+        row = records.get(report_id)
+        item = {"id": report_id, "state": "missing"}
+        if row is not None:
+            state = row["state"] or ("done" if row["analyzed"] else "idle")
+            if row["status"] == "resolved":
+                state = "resolved"
+            elif submit:
+                state = enqueue(connection, report_id)
+            if state == "done" or (state == "resolved" and row["analyzed"]):
+                comparable.append(report_id)
+            item.update(source_ref=row["source_ref"], title=row["description"].strip().partition("\n")[0][:120],
+                        state=state)
+        items.append(item)
+
+    links = []
+    if len(comparable) > 1:
+        selected = ", ".join("?" for _ in comparable)
+        links = [dict(row) for row in connection.execute(
+            f"""SELECT DISTINCT left_report_id, right_report_id, link_type
+                FROM visible_report_links
+                WHERE left_report_id IN ({selected}) AND right_report_id IN ({selected})
+                ORDER BY link_type, left_report_id, right_report_id""",
+            comparable + comparable,
+        )]
+    return {"items": items, "links": links}
+
+
 def claim(db: Database, high_amount: int) -> sqlite3.Row | None:
     now = utc_now()
     with db.session() as connection:

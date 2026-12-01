@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def utc_now() -> str:
@@ -80,6 +80,18 @@ class Database:
                        WHERE status <> 'resolved' AND analysis_json IS NULL"""
                 )
                 connection.execute("PRAGMA user_version = 4")
+            if version < 5:
+                connection.execute("DROP VIEW visible_report_links")
+                connection.execute("DROP VIEW report_duplicate_pairs")
+                connection.execute(Path(__file__).with_name("duplicate_pairs.sql").read_text(encoding="utf-8"))
+                connection.execute(
+                    """CREATE VIEW visible_report_links AS
+                       SELECT l.* FROM report_links l WHERE NOT EXISTS (
+                           SELECT 1 FROM report_duplicate_pairs p
+                           WHERE p.left_report_id = l.left_report_id AND p.right_report_id = l.right_report_id
+                       )"""
+                )
+                connection.execute("PRAGMA user_version = 5")
 
     @contextmanager
     def session(self, *, write: bool = False, snapshot: bool = False) -> Iterator[sqlite3.Connection]:

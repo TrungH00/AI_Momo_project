@@ -64,8 +64,10 @@ def extract_identifiers(text: str, attachment_id: str | None = None) -> list[Ent
                 continue
             fields = found.groupdict()
             role = ROLES.get((fields.get("role") or "").strip().casefold(), "unknown")
-            if role == "suspect" and re.search(r"\b(?:khong|chua|chang)(?:\s+\w+){0,3}\s*$", fold(text[max(0, start - 35):start])):
-                role = "unknown"
+            if role == "suspect":
+                clause = re.split(r"[.!?,;\r\n]", text[max(0, start - 64):start])[-1]
+                if re.search(r"\b(?:khong|chua|chang)(?:\s+\w+){0,5}\s*$", fold(clause)):
+                    role = "unknown"
             item = EntityInput(
                 kind=kind, role=role, raw_value=raw, issuer=fields.get("issuer"),
                 quote=text[start:end], attachment_id=attachment_id,

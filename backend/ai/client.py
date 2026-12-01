@@ -52,13 +52,13 @@ class Gemini:
                 raise RuntimeError("Gemini request budget exhausted")
             self.calls.append(now)
 
-    def structured[T: BaseModel](self, prompt: str, schema: type[T], data, image=None) -> T:
+    def structured[T: BaseModel](self, prompt: str, schema: type[T], data, image=None, *, model: str | None = None) -> T:
         contents = [json.dumps(data, ensure_ascii=False)]
         if image is not None:
             contents.append(image)
         self.reserve()
         reply = self.models.generate_content(
-            model=self.settings.gemini_model,
+            model=model or self.settings.gemini_model,
             contents=contents,
             config={
                 "system_instruction": (PROMPTS / f"{prompt}.txt").read_text(encoding="utf-8"),
@@ -107,7 +107,7 @@ class Gemini:
         reply = self.structured("copilot", CopilotSources, {
             "question": masker.mask(question),
             "sources": [{"id": i, "quote": masker.mask(item["quote"])} for i, item in enumerate(candidates)],
-        })
+        }, model=self.settings.gemini_smart_model)
         if any(not 0 <= index < len(candidates) for index in reply.citations):
             raise ValueError("Unknown source returned")
         return [candidates[index] for index in dict.fromkeys(reply.citations)]

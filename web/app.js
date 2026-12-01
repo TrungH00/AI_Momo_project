@@ -1,5 +1,5 @@
 import {
-  action, analysisView, caseAnswerView, caseDetail, caseList, caseRef, connectionDetails, dialogView, esc,
+  action, analysisView, batchResults, batchView, caseAnswerView, caseDetail, caseList, caseRef, connectionDetails, dialogView, esc,
   formActions, graphPlot, hubView, icon, linkReportView, linksView, overviewCaption, overviewView, pages, ref, reportList,
   reportPicker, reportText, settingsView, sourceView, sources, statusTabs, statuses, subject, workGroup, workList,
 } from "./views.js";
@@ -21,6 +21,10 @@ for (const trigger of topActions.children) {
 }
 const searchTrigger = topActions.querySelector('[data-action="hub-search"]');
 const LIMIT = 8;
+const BATCH_LIMIT = 20;
+const BATCH_KEY = "fraudbridge-analysis-batch";
+let batchIds = (sessionStorage.getItem(BATCH_KEY) || "").split(",").filter((id) => /^[a-f0-9]{32}$/.test(id)).slice(0, BATCH_LIMIT);
+let batch;
 const QUICK_REPORTS = 4;
 const preferences = {
   queueView: localStorage.getItem("fraudbridge-queue-view") === "cards" ? "cards" : "table",
@@ -29,7 +33,7 @@ const preferences = {
 document.documentElement.classList.toggle("reduce-motion", preferences.reduceMotion);
 const hub = {
   q: "", days: 14, mode: "reports", view: preferences.queueView, offset: 0, status: "", source: "", priority: "",
-  duplicates: false, review: false, filters: false, metricsOpen: false,
+  duplicates: false, review: false, filters: false, metricsOpen: false, selected: new Set(),
 };
 const messages = {
   "Report not found.": "Không tìm thấy phản ánh hoặc mã tra cứu.",
@@ -61,6 +65,7 @@ const checkedDrafts = new WeakMap();
 function route() {
   const [name, id = ""] = location.hash.slice(1).split("/");
   if (!Object.hasOwn(pages, name)) return { name: "reports", id: "" };
+  if (name === "analysis" && id === "batch" && batchIds.length) return { name, id };
   return { name, id: name !== "settings" && /^[a-f0-9]{32}$/.test(id) ? id : "" };
 }
 
@@ -92,6 +97,8 @@ async function api(url, options = {}) {
 const reportUrl = (id) => `/api/inbox/reports/${id}`;
 const caseUrl = (id) => `/api/cases/${id}`;
 const workUrl = "/api/inbox/work-queue";
+const batchUrl = "/api/inbox/analysis-batch";
+const batchStatusUrl = () => `${batchUrl}?${new URLSearchParams(batchIds.map((id) => ["report_ids", id]))}`;
 const analysisPending = (state) => state === "queued" || state === "running";
 
 function showToast(message, error = false) {
@@ -231,7 +238,7 @@ async function renderPage(scroll = true) {
   const { signal } = navigationRequest;
   current = route();
   const { name, id } = current;
-  if (id && ["reports", "analysis", "links"].includes(name)) lastReport = id;
+  if (id && id !== "batch" && ["reports", "analysis", "links"].includes(name)) lastReport = id;
   screen.setAttribute("aria-busy", "true");
   pane.inert = true;
   if (name !== "reports" && reportCount === undefined) {
@@ -261,6 +268,9 @@ async function renderPage(scroll = true) {
     } else if ((name === "analysis" || name === "links") && !id) {
       const items = await api("/api/inbox/reports?limit=30", { signal });
       content = reportPicker(items.items, name);
+    } else if (name === "analysis" && id === "batch") {
+      batch = await api(batchStatusUrl(), { signal });
+      content = batchView(batch);
     } else if (name === "analysis") {
       const item = await api(reportUrl(id), { signal });
       if (signal.aborted) return;
@@ -301,8 +311,12 @@ async function renderPage(scroll = true) {
       closeLinkReport();
       render(content);
       if (scroll && (window.scrollY || window.scrollX)) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-      if (name === "reports" && !id) watchWork();
-      if (name === "analysis" && id) watchAnalysis(id, signal);
+      if (name === "reports" && !id) {
+        syncBatchSelection();
+        watchWork();
+      }
+      if (name === "analysis" && id === "batch") watchBatch(signal);
+      else if (name === "analysis" && id) watchAnalysis(id, signal);
     }
   } catch (error) {
     if (signal.aborted) return;
@@ -321,6 +335,63 @@ function watchWork() {
     if (dialog.open || document.querySelector("#report-list")?.contains(document.activeElement)) watchWork();
     else refreshList(true);
   }, 1800);
+}
+
+function syncBatchSelection() {
+  const bar = document.querySelector("#selection-bar");
+  if (!bar) return;
+  bar.hidden = hub.mode !== "reports" || hub.view !== "table";
+  const available = [...document.querySelectorAll("[data-select-report]")].filter((input) => !input.disabled);
+  for (const input of available) input.checked = hub.selected.has(input.dataset.selectReport);
+  const page = document.querySelector("#select-report-page");
+  if (page) {
+    const checked = available.filter((input) => input.checked).length;
+    page.checked = available.length > 0 && checked === available.length;
+    page.indeterminate = checked > 0 && checked < available.length;
+    page.disabled = available.length === 0;
+  }
+  for (const item of listing.items) {
+    if (item.status === "resolved") hub.selected.delete(item.id);
+  }
+  const count = hub.selected.size;
+  bar.querySelector("#selection-count").textContent = count ? `Đã chọn ${count} phản ánh` : "";
+  bar.querySelector('[data-action="clear-selection"]').hidden = !count;
+  bar.querySelector('[data-action="analyze-selected"]').disabled = !count;
+}
+
+function selectReports(inputs, checked) {
+  for (const input of inputs) {
+    const id = input.dataset.selectReport;
+    if (!checked) hub.selected.delete(id);
+    else if (hub.selected.size < BATCH_LIMIT) hub.selected.add(id);
+    else if (!hub.selected.has(id)) {
+      showToast(`Mỗi lượt chọn tối đa ${BATCH_LIMIT} phản ánh.`);
+      break;
+    }
+  }
+  syncBatchSelection();
+}
+
+function watchBatch(signal) {
+  clearTimeout(activityTimer);
+  if (signal.aborted || !batch.items.some(({ state }) => analysisPending(state))) return;
+  activityTimer = setTimeout(async () => {
+    try {
+      const latest = await api(batchStatusUrl(), { signal });
+      if (signal.aborted) return;
+      if (JSON.stringify(batch) !== JSON.stringify(latest)) {
+        const target = document.querySelector("#batch-results");
+        if (!target.contains(document.activeElement)) {
+          batch = latest;
+          target.innerHTML = batchResults(batch);
+          document.querySelector("#batch-retry").hidden = !batch.items.some(({ state }) => state === "failed");
+        }
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+    }
+    watchBatch(signal);
+  }, 1200);
 }
 
 function watchAnalysis(id, signal) {
@@ -363,7 +434,8 @@ async function refreshList(quiet = false) {
       return;
     }
     listing = data;
-    target.innerHTML = hub.mode === "work" ? workList(listing) : reportList(listing, hub.view);
+    target.innerHTML = hub.mode === "work" ? workList(listing) : reportList(listing, hub.view, hub.selected);
+    syncBatchSelection();
   } catch (error) {
     if (!signal.aborted && !quiet) showToast(error.message, true);
   } finally {
@@ -669,6 +741,21 @@ const actions = {
     location.hash = `reports/${id}`;
   },
   "start-analysis": (id) => { pendingAnalysis = id; location.hash = `analysis/${id}`; },
+  "clear-selection": () => { hub.selected.clear(); syncBatchSelection(); },
+  "analyze-selected": async () => {
+    const ids = [...hub.selected];
+    await api(batchUrl, { method: "POST", json: { report_ids: ids } });
+    batchIds = ids;
+    sessionStorage.setItem(BATCH_KEY, ids.join(","));
+    for (const id of ids) hub.selected.delete(id);
+    location.hash = "analysis/batch";
+  },
+  "retry-batch": async () => {
+    const ids = batch.items.filter(({ state }) => state === "failed").map(({ id }) => id);
+    if (!ids.length) return;
+    await api(batchUrl, { method: "POST", json: { report_ids: ids } });
+    if (route().id === "batch") await renderPage(false);
+  },
   "view-work": () => setMode("work"),
   "view-reports": () => setMode("reports"),
   "open-work": openWorkItem,
@@ -784,7 +871,8 @@ function setView(view) {
   for (const button of document.querySelectorAll(".view-toggle button")) {
     button.setAttribute("aria-pressed", String(button.dataset.action === view));
   }
-  document.querySelector("#report-list").innerHTML = reportList(listing, view);
+  document.querySelector("#report-list").innerHTML = reportList(listing, view, hub.selected);
+  syncBatchSelection();
 }
 
 document.addEventListener("click", async (event) => {
@@ -811,6 +899,8 @@ document.addEventListener("click", async (event) => {
 
 document.addEventListener("change", (event) => {
   const { id, value, checked } = event.target;
+  if (id === "select-report-page") selectReports(document.querySelectorAll("[data-select-report]:enabled"), checked);
+  if (event.target.dataset.selectReport) selectReports([event.target], checked);
   if (id === "default-queue-view") {
     preferences.queueView = hub.view = value;
     localStorage.setItem("fraudbridge-queue-view", value);

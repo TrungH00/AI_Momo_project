@@ -177,14 +177,17 @@ export function statusTabs(data, active) {
     aria-pressed="${value === active}">${label}${data ? `<span class="pill-count numbers">${count}</span>` : ""}</button>`).join("");
 }
 
-function reportTable(items) {
+function reportTable(items, selected) {
   return `<div class="table-scroll"><table class="table queue-table" aria-label="Phản ánh trong hàng chờ">
-    <colgroup><col><col class="queue-origin"><col class="queue-priority"><col class="queue-state"><col class="queue-action"></colgroup>
-    <thead><tr><th scope="col">Phản ánh</th><th scope="col" class="record-origin">Tiếp nhận</th>
+    <colgroup><col class="queue-select"><col><col class="queue-origin"><col class="queue-priority"><col class="queue-state"><col class="queue-action"></colgroup>
+    <thead><tr><th scope="col" class="selection-cell"><input id="select-report-page" type="checkbox" aria-label="Chọn phản ánh trên trang này"></th>
+    <th scope="col">Phản ánh</th><th scope="col" class="record-origin">Tiếp nhận</th>
     <th scope="col">Ưu tiên</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead><tbody>
     ${items.map((report) => {
       const [status, tone] = statuses[report.status];
       return `<tr data-report-id="${esc(report.id)}">
+        <td class="selection-cell"><input type="checkbox" data-select-report="${esc(report.id)}"
+          aria-label="Chọn ${esc(ref(report))}" ${selected.has(report.id) ? "checked" : ""} ${report.status === "resolved" ? "disabled" : ""}></td>
         <td><a href="#reports/${esc(report.id)}" class="subject list-entry">${esc(subject(report))}</a>
           <div class="report-meta"><span>${esc(ref(report))}</span>
           ${report.attachments.length ? `${icon("paperclip")}${report.attachments.length}` : ""}
@@ -208,9 +211,45 @@ function reportCards(items) {
     </a>`).join("")}</div>`;
 }
 
-export function reportList(data, view) {
+export function reportList(data, view, selected) {
   if (!data.items.length) return empty("Không tìm thấy phản ánh", "Thử đổi bộ lọc hoặc tìm theo một từ khác.");
-  return `${view === "cards" ? reportCards(data.items) : reportTable(data.items)}${pagination(data, "phản ánh")}`;
+  return `${view === "cards" ? reportCards(data.items) : reportTable(data.items, selected)}${pagination(data, "phản ánh")}`;
+}
+
+export function batchResults(batch) {
+  const labels = {
+    queued: ["Đang chờ", "amber"], running: ["Đang phân tích", "blue"], done: ["Đã phân tích", "green"],
+    failed: ["Cần thử lại", "red"], resolved: ["Đã xử lý", "neutral"], missing: ["Không tìm thấy", "neutral"],
+    idle: ["Chưa phân tích", "neutral"],
+  };
+  const byId = new Map(batch.items.map((item) => [item.id, item]));
+  const rows = batch.items.map((item) => {
+    const [label, tone] = labels[item.state];
+    return `<li class="batch-row"><div><strong>${esc(ref(item))}</strong>
+      ${item.title ? `<span>${esc(item.title)}</span>` : ""}</div>
+      <div><span class="badge ${tone}">${label}</span>
+      ${item.title ? link("Mở phân tích", `#analysis/${item.id}`, "spark", "small") : ""}</div></li>`;
+  }).join("");
+  const matches = batch.links.map((pair) => {
+    const left = byId.get(pair.left_report_id), right = byId.get(pair.right_report_id);
+    const confirmed = pair.link_type === "evidence_backed";
+    return `<li class="batch-row"><div><a href="#links/${left.id}">${esc(ref(left))}</a>
+      <span>và</span><a href="#links/${right.id}">${esc(ref(right))}</a></div>
+      <span class="badge ${confirmed ? "green" : "violet"}">${confirmed ? "Có bằng chứng" : "Cần xác minh"}</span></li>`;
+  }).join("");
+  const pending = batch.items.some(({ state }) => state === "queued" || state === "running");
+  return `<ul class="batch-rows">${rows}</ul>
+    <div class="batch-matches"><h3>Đối chiếu trong lượt này</h3>
+      ${matches ? `<ul class="batch-rows">${matches}</ul>` : `<p class="section-note">${pending ? "Đang chờ kết quả phân tích." : "Chưa ghi nhận liên kết giữa các phản ánh đã chọn."}</p>`}
+    </div>`;
+}
+
+export function batchView(batch) {
+  const retry = batch.items.some(({ state }) => state === "failed");
+  return `<a class="back-link" href="#reports">${icon("left")} Hàng chờ phản ánh</a>
+    <section class="panel">${panelHead("Phân tích nhiều phản ánh", "spark")}
+    <div class="panel-body"><div id="batch-results">${batchResults(batch)}</div>
+      <div class="batch-tools" id="batch-retry" ${retry ? "" : "hidden"}>${action("Thử lại mục lỗi", "retry-batch", "refresh", "small")}</div></div></section>`;
 }
 
 function pagination(data, unit) {
@@ -301,7 +340,12 @@ export function hubView(overview, listing, state) {
         <label class="switch" ${byWork ? "" : "hidden"}><input type="checkbox" id="review-filter" ${state.review ? "checked" : ""}>Cần xác minh</label>
         ${action("Bỏ lọc", "clear-filters", "", "small ghost")}
       </div>
-      <div id="report-list" aria-busy="false">${byWork ? workList(listing) : reportList(listing, state.view)}</div>
+      <div class="selection-bar" id="selection-bar" ${byWork || state.view !== "table" ? "hidden" : ""}>
+        <span id="selection-count" role="status"></span>
+        ${action("Bỏ chọn", "clear-selection", "", "small ghost")}
+        <button type="button" class="button small accent" data-action="analyze-selected" disabled>${icon("spark")} AI Analytics</button>
+      </div>
+      <div id="report-list" aria-busy="false">${byWork ? workList(listing) : reportList(listing, state.view, state.selected)}</div>
     </section>
     ${overview ? `<details class="panel metrics-panel" id="metrics-panel" ${state.metricsOpen ? "open" : ""}>
       <summary><span class="metrics-label">${icon("chart")}Thống kê tiếp nhận</span>

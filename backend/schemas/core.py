@@ -82,6 +82,10 @@ class CaseMembers(InputModel):
     report_ids: list[Identifier] = Field(min_length=1, max_length=100)
 
 
+class AnalysisBatchInput(InputModel):
+    report_ids: list[Identifier] = Field(min_length=1, max_length=20)
+
+
 class CaseInput(CaseMembers):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 
