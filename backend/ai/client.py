@@ -35,7 +35,7 @@ class Gemini:
 
             self.client = genai.Client(
                 api_key=settings.gemini_api_key,
-                http_options=types.HttpOptions(timeout=8_000),
+                http_options=types.HttpOptions(timeout=30_000),
             )
             models = self.client.models
             image_part = types.Part.from_bytes
