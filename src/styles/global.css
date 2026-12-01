@@ -4,6 +4,22 @@
 @import './reports.css';
 @import './investigation.css';
 
+@font-face {
+  font-family: 'DM Sans VN';
+  src: url('/fonts/DM-Sans-VN-Regular.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DM Sans VN';
+  src: url('/fonts/DM-Sans-VN-Bold.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
 *,
 *::before,
 *::after {
@@ -19,8 +35,12 @@ body {
   line-height: 1.5;
 }
 
-button {
+button, input, optgroup, select, textarea {
   font: inherit;
+}
+
+code {
+  font-family: inherit;
 }
 
 a {

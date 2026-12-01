@@ -147,7 +147,7 @@ function ReportAnalysis({ reportId, entityId }: { reportId: string; entityId: st
           <div className="investigation-grid">
             <section className="investigation-panel">
               <div className="investigation-panel__header"><h2>Original evidence</h2></div>
-              <div className="investigation-muted">{sources[report.source]} · {formatTime(report.created_at)}</div>
+              <div className="investigation-muted">{sources[report.source]} · <time dateTime={report.created_at}>{formatTime(report.created_at)}</time></div>
               <p className="report-narrative">{sourceText(report.description, focused)}</p>
               <div className="workspace-links">
                 {report.attachments.map((attachment, index) => (
@@ -160,7 +160,9 @@ function ReportAnalysis({ reportId, entityId }: { reportId: string; entityId: st
             <section className="investigation-panel">
               <div className="investigation-panel__header"><h2>Analysis results</h2></div>
               {report.analysis_state && <p role="status">Analysis {report.analysis_state}.</p>}
-              {report.analysis && <p className="investigation-muted">Analyzed {formatTime(report.analysis.analyzed_at)}</p>}
+              {report.analysis && <p className="investigation-muted">
+                Analyzed <time dateTime={report.analysis.analyzed_at}>{formatTime(report.analysis.analyzed_at)}</time>
+              </p>}
               {report.analysis?.tactic && (
                 <>
                   <Badge>Suggested tactic</Badge>

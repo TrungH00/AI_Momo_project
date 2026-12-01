@@ -63,7 +63,7 @@ export function ReportSelect({ value, onSelect, reports, eligible }: {
           Source report
           <select value={value} onChange={(event) => onSelect(event.target.value)}>
             <option value="">{loading ? 'Loading reports…' : 'Select a report'}</option>
-            {value && !currentListed && <option value={value}>{value}</option>}
+            {value && !currentListed && <option value={value}>Current report</option>}
             {items.map((report) => (
               <option key={report.id} value={report.id}>{reportLabel(report)} · {report.description.trim().slice(0, 72)}</option>
             ))}

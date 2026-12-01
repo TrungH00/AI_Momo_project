@@ -102,7 +102,7 @@ function CasesList() {
               <TableHeaderCell key={title}>{title}</TableHeaderCell>)}</tr></thead>
             <tbody>{matches.slice(currentOffset, currentOffset + pageSize).map((item) => (
               <tr key={item.id}>
-                <td><code title={item.id}>{item.id.slice(0, 12)}</code></td>
+                <td><code data-tooltip={item.id}>{item.id.slice(0, 12)}</code></td>
                 <th scope="row"><a href={destinationWith(reportRoutes.case, 'case', item.id)}>{item.title}</a></th>
                 <td><Badge>{item.status === 'open' ? 'Open' : 'Closed'}</Badge></td>
                 <td><time dateTime={item.created_at}>{formatTime(item.created_at)}</time></td>
@@ -233,9 +233,9 @@ function CaseView({ caseId }: { caseId: string }) {
               <Badge>{item.status === 'open' ? 'Open' : 'Closed'}</Badge>
               {priority && <PriorityBadge priority={priority} />}
               <span>{item.reports.length} reports</span>
-              <span>Opened {formatTime(item.created_at)}</span>
-              {lastEvent && <span>Last activity {formatTime(lastEvent.created_at)}</span>}
-              {item.closed_at && <span>Closed {formatTime(item.closed_at)}</span>}
+              <span>Opened <time dateTime={item.created_at}>{formatTime(item.created_at)}</time></span>
+              {lastEvent && <span>Last activity <time dateTime={lastEvent.created_at}>{formatTime(lastEvent.created_at)}</time></span>}
+              {item.closed_at && <span>Closed <time dateTime={item.closed_at}>{formatTime(item.closed_at)}</time></span>}
             </div>
             {item.outcome && <p><strong>{caseOutcomes[item.outcome]}</strong></p>}
             {item.resolution && <p className="report-narrative">{item.resolution}</p>}
@@ -292,7 +292,7 @@ function CaseReports({ item }: { item: CaseDetail }) {
             <div>
               <a href={destinationWith(reportRoutes.inbox, 'report', report.id)}>{reportLabel(report)}</a>
               <p className="report-summary">{report.description}</p>
-              <small>{sources[report.source]} · {formatTime(report.created_at)}</small>
+              <small>{sources[report.source]} · <time dateTime={report.created_at}>{formatTime(report.created_at)}</time></small>
               <div className="workspace-links investigation-inline">
                 <a href={destinationWith(reportRoutes.analysis, 'report', report.id)}>Analysis</a>
                 <a href={destinationWith(reportRoutes.link, 'report', report.id, { case: item.id })}>Relationships</a>

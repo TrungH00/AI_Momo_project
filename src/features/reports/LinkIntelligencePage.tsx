@@ -205,7 +205,8 @@ function ConnectionDetail({ connection, reportId, nodes, graph, sourceReport, on
           {indicator && (
             <>
               <button className="investigation-graph__node investigation-graph__entity" type="button"
-                onClick={() => onEntitySelect(indicator.normalized_value)} title="Filter by this entity">
+                onClick={() => onEntitySelect(indicator.normalized_value)}
+                aria-description="Filter by this entity" data-tooltip="Filter by this entity">
                 <Fingerprint size={20} aria-hidden="true" />
                 <span>{entityKinds[indicator.kind]}{indicator.issuer ? ` · ${indicator.issuer}` : ''}</span>
                 <strong>{indicator.normalized_value}</strong>
@@ -232,7 +233,7 @@ function ConnectionDetail({ connection, reportId, nodes, graph, sourceReport, on
             <li key={item.id}>
               <div>
                 <a href={destinationWith(reportRoutes.inbox, 'report', item.id)}>{reportLabel(item)}</a>
-                <p>{sources[item.source]} · Received {formatTime(item.created_at)}</p>
+                <p>{sources[item.source]} · Received <time dateTime={item.created_at}>{formatTime(item.created_at)}</time></p>
               </div>
               {item.case_id && <a href={destinationWith(reportRoutes.case, 'case', item.case_id)}>Case</a>}
             </li>

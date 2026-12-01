@@ -140,3 +140,36 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+[data-tooltip] {
+  position: relative;
+}
+
+[data-tooltip]::after {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: calc(100% + var(--space-1));
+  inset-inline-start: 50%;
+  inline-size: max-content;
+  max-inline-size: min(16rem, calc(100vw - 2rem));
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-accent);
+  color: var(--color-white);
+  content: attr(data-tooltip) / '';
+  font: var(--weight-medium) 0.75rem/1.35 var(--font-family);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  text-align: center;
+  translate: -50% 0;
+  visibility: hidden;
+  white-space: normal;
+}
+
+[data-tooltip]:is(:hover, :focus-visible)::after {
+  visibility: visible;
+}
+
+code[data-tooltip]::after {
+  inset-inline-start: 0;
+  translate: none;
+}

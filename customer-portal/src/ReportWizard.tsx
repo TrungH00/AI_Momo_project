@@ -11,7 +11,7 @@ import { UploadImages } from './UploadImages';
 const steps = ['stepIncident', 'stepEvidence', 'stepReview'] as const;
 type Step = 0 | 1 | 2;
 
-export function ReportWizard({ onTrack, onSubmitted }: { onTrack: (code: string) => void; onSubmitted: () => void }) {
+export function ReportWizard({ onTrack }: { onTrack: (code: string) => void }) {
   const { t } = useLanguage();
   const [step, setStep] = useState<Step>(0);
   const [incident, setIncident] = useState<Incident>(initialIncident);
@@ -95,7 +95,6 @@ export function ReportWizard({ onTrack, onSubmitted }: { onTrack: (code: string)
       attempt.current = submission;
       const result = await submitReport(fields, files, submission.key);
       setReceipt(result);
-      onSubmitted();
       setIncident(initialIncident);
       setFiles([]);
       attempt.current = null;
@@ -156,14 +155,15 @@ export function ReportWizard({ onTrack, onSubmitted }: { onTrack: (code: string)
   );
 }
 
-function Field({ field, label, required, helper, error, children }: {
-  field: keyof Incident; label: string; required?: boolean; helper?: string; error?: CopyKey; children: ReactNode;
+function Field({ field, label, required, error, children }: {
+  field: keyof Incident; label: string; required?: boolean; error?: CopyKey; children: ReactNode;
 }) {
   const { t } = useLanguage();
   return (
     <div className="field">
-      <label htmlFor={`incident-${field}`}>{label} <span className={required ? 'required' : 'optional'}>{t(required ? 'required' : 'optional')}</span></label>
-      {helper && <p className="field-help" id={`incident-${field}-help`}>{helper}</p>}
+      <label htmlFor={`incident-${field}`}>
+        {label} {required && <span className="required">{t('required')}</span>}
+      </label>
       {children}
       {error && <p className="field-error" id={`incident-${field}-error`} role="alert">{t(error)}</p>}
     </div>
@@ -179,18 +179,14 @@ function IncidentFields({ incident, errors, change }: {
     return {
       id: `incident-${field}`, value: incident[field],
       'aria-invalid': errors[field] ? true : undefined,
-      'aria-describedby': [
-        field === 'category' ? 'incident-category-help' : '',
-        errors[field] ? `incident-${field}-error` : '',
-      ].filter(Boolean).join(' ') || undefined,
+      'aria-describedby': errors[field] ? `incident-${field}-error` : undefined,
       onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
         change(field, event.target.value),
     };
   }
   return (
     <>
-      <Field field="category" label={t('categoryQuestion')} required error={errors.category}
-        helper={t('categoryHelp')}>
+      <Field field="category" label={t('categoryQuestion')} required error={errors.category}>
         <div className="category-select">
           <select required {...bind('category')}>
             <option value="" disabled>{t('categoryPlaceholder')}</option>

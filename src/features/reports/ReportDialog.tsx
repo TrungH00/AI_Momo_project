@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../components/Button';
 import { destinationWith, jsonRequest, reportPath, useApiResource, useFraudBridgeApi } from './api';
-import { formatTime, sources, type Attachment, type ReportDetail } from './models';
+import { formatTime, reportLabel, sources, type Attachment, type ReportDetail } from './models';
 import { ApiMessage, StatusBadge } from './ReportControls';
 
 const evidenceExtensions = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -21,10 +21,7 @@ export function ReportDialog({ reportId, onClose }: { reportId: string; onClose:
   return (
     <dialog className="report-dialog" ref={dialogRef} onClose={onClose} aria-labelledby="report-detail-title">
       <header className="report-dialog__header">
-        <div>
-          <h2 id="report-detail-title">{data?.source_ref ?? 'Report details'}</h2>
-          <small>{reportId}</small>
-        </div>
+        <h2 id="report-detail-title">{data ? reportLabel(data) : 'Report details'}</h2>
         <Button className="report-icon-button" variant="ghost" aria-label="Close report" onClick={() => dialogRef.current?.close()}>
           <X size={20} aria-hidden="true" />
         </Button>
@@ -97,6 +94,7 @@ function ReportDetails({ report, refreshing }: { report: ReportDetail; refreshin
         <div><dt>Status</dt><dd><StatusBadge status={report.status} /></dd></div>
         <div><dt>Source</dt><dd>{sources[report.source]}</dd></div>
         <div><dt>Received</dt><dd><time dateTime={report.created_at}>{formatTime(report.created_at)}</time></dd></div>
+        <div><dt>Updated</dt><dd><time dateTime={report.updated_at}>{formatTime(report.updated_at)}</time></dd></div>
         {report.transaction_ref && <div><dt>Transaction</dt><dd>{report.transaction_ref}</dd></div>}
       </dl>
       <p className="report-narrative">{report.description}</p>

@@ -2,7 +2,7 @@ import { ChevronDown, Download, Eye } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { Table, TableHeaderCell } from '../../components/Table';
-import { formatTime, sources, type ReportSummary } from './models';
+import { formatTime, reportLabel, sources, type ReportSummary } from './models';
 import { StatusBadge } from './ReportControls';
 
 const columns = ['Report ID', 'Source', 'Time', 'Summary', 'Status', 'Actions'];
@@ -50,7 +50,7 @@ export function ReportList({ reports, emptyMessage, loading, exporting, onOpen, 
         {reports.map((report) => {
           const expanded = expandedId === report.id;
           const previewId = `report-preview-${report.id}`;
-          const label = report.source_ref ?? report.id;
+          const label = reportLabel(report);
 
           return (
             <tbody
@@ -75,14 +75,13 @@ export function ReportList({ reports, emptyMessage, loading, exporting, onOpen, 
                     aria-label={`Preview report ${label}`}
                     aria-expanded={expanded}
                     aria-controls={previewId}
-                    title={label}
+                    data-tooltip={label}
                     onClick={() => togglePreview(report.id)}
                     type="button"
                   >
                     <span>{label}</span>
                     <ChevronDown size={14} aria-hidden="true" />
                   </button>
-                  {report.source_ref && <small className="report-reference" title={report.id}>{report.id}</small>}
                 </th>
                 <td>{sources[report.source]}</td>
                 <td><time dateTime={report.created_at}>{formatTime(report.created_at)}</time></td>
@@ -94,7 +93,7 @@ export function ReportList({ reports, emptyMessage, loading, exporting, onOpen, 
                       className="report-icon-button"
                       variant="ghost"
                       aria-label={`View report ${label}`}
-                      title="View report"
+                      data-tooltip="View report"
                       onClick={() => onOpen(report.id)}
                     >
                       <Eye size={17} aria-hidden="true" />
@@ -103,7 +102,7 @@ export function ReportList({ reports, emptyMessage, loading, exporting, onOpen, 
                       className="report-icon-button"
                       variant="ghost"
                       aria-label={`Export report ${label}`}
-                      title="Export Excel"
+                      data-tooltip="Export Excel"
                       disabled={exporting}
                       onClick={() => onExport(report.id)}
                     >

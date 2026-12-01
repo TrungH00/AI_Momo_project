@@ -7,7 +7,7 @@ export function FeatureLinks({ current }: { current?: string }) {
   return (
     <nav className="report-features" aria-label="Report features">
       {featureShortcuts.map(({ href, icon, label }) => (
-        <a className="report-feature" href={href} key={href} aria-label={label} title={label}
+        <a className="report-feature" href={href} key={href} aria-label={label} data-tooltip={label}
           aria-current={href === current ? 'page' : undefined}>
           <img src={icon} alt="" />
         </a>

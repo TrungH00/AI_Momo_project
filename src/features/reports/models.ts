@@ -164,15 +164,25 @@ export type WorkItem = {
 export type WorkQueuePage = { items: WorkItem[]; total: number; offset: number; limit: number; pending_analysis: boolean };
 
 export function reportLabel(report: { id: string; source_ref?: string | null }) {
-  return report.source_ref ?? report.id.slice(0, 12);
+  return report.source_ref ?? report.id;
 }
 
-const dateTime = new Intl.DateTimeFormat('en-GB', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
+const dateTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'Asia/Ho_Chi_Minh',
+  hourCycle: 'h12',
+  hour: '2-digit',
+  minute: '2-digit',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
 });
 
 export function formatTime(timestamp: string) {
-  return dateTime.format(new Date(timestamp));
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return '—';
+
+  const { hour, minute, dayPeriod, day, month, year } = Object.fromEntries(
+    dateTime.formatToParts(date).map(({ type, value }) => [type, value]),
+  );
+  return `${hour}:${minute} ${dayPeriod} ${day}/${month}/${year}`;
 }

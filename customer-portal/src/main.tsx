@@ -1,24 +1,17 @@
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ChevronDown, Globe, ShieldCheck } from 'lucide-react';
+import { ChevronDown, Globe } from 'lucide-react';
 import logo from '../../assets/Logo.png';
 import { LanguageProvider, useLanguage } from './i18n';
 import { ReportWizard } from './ReportWizard';
 import { ReportTracker } from './ReportTracker';
 import './styles.css';
 
-const privacyAnchors = [
-  'top-left', 'top-center', 'top-right', 'middle-left', 'middle-right',
-  'bottom-left', 'bottom-center', 'bottom-right',
-] as const;
-
 function CustomerPortal() {
   const { language, setLanguage, t } = useLanguage();
   const [view, setView] = useState<'report' | 'track'>('report');
   const [lookupCode, setLookupCode] = useState('');
-  const [submitted, setSubmitted] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const requestForm = useRef<HTMLDivElement>(null);
   const navigated = useRef(false);
   const pageTitle = t(view === 'report' ? 'hubTitle' : 'trackTitle');
 
@@ -54,30 +47,15 @@ function CustomerPortal() {
           <span className="portal-name">{t('hubTitle')}</span>
           <h1 ref={heading} tabIndex={-1}>{t(view === 'report' ? 'homeHeading' : 'trackTitle')}</h1>
           <p>{t(view === 'report' ? 'homeDescription' : 'trackDescription')}</p>
-          {view === 'report' && !submitted && (
-            <button className="button primary intro-action" type="button"
-              onClick={() => requestForm.current?.querySelector('h2')?.focus()}>
-              {t('homeAction')}
-            </button>
-          )}
           <aside className="privacy-note" aria-label={t('privacyTitle')}>
-            <span className="privacy-frame" aria-hidden="true">
-              <span className="privacy-frame__handle" data-edge="top" />
-              <span className="privacy-frame__handle" data-edge="bottom" />
-              {privacyAnchors.map((anchor) => (
-                <span className="privacy-frame__anchor" data-anchor={anchor} key={anchor} />
-              ))}
-            </span>
-            <ShieldCheck size={23} aria-hidden="true" />
-            <div><strong>{t('privacyTitle')}</strong>
-              <p>{t(view === 'report' ? 'privacyReport' : 'privacyTrack')}</p>
-            </div>
+            <strong>{t('privacyTitle')}</strong>
+            <p>{t(view === 'report' ? 'privacyReport' : 'privacyTrack')}</p>
           </aside>
         </div>
 
         <div className="portal-work">
-          <div ref={requestForm} hidden={view !== 'report'}>
-            <ReportWizard onTrack={openTracker} onSubmitted={() => setSubmitted(true)} />
+          <div hidden={view !== 'report'}>
+            <ReportWizard onTrack={openTracker} />
           </div>
           {view === 'track' && <ReportTracker initialCode={lookupCode} />}
         </div>

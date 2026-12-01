@@ -138,6 +138,11 @@
   background: var(--color-border);
 }
 
+.report-feature:last-child::after {
+  inset-inline: auto 0;
+  translate: none;
+}
+
 .report-toolbar__actions {
   display: flex;
   flex-wrap: wrap;
@@ -253,13 +258,12 @@
   background-color: var(--folder-surface);
   color: var(--folder-ink);
   cursor: pointer;
-  font: var(--weight-bold) var(--font-sm)/1.25 ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  font: var(--weight-bold) var(--font-sm)/1.25 var(--font-family);
   text-align: start;
   transition: background-color var(--motion-fast) ease;
 }
 
-.report-id span,
-.report-reference {
+.report-id span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -279,12 +283,14 @@
   rotate: 180deg;
 }
 
-.report-reference {
-  display: block;
-  max-inline-size: 10rem;
-  padding-inline: var(--space-1);
-  color: var(--color-text-muted);
-  font: var(--weight-medium) 0.6875rem/1.5 ui-monospace, 'SFMono-Regular', Consolas, monospace;
+.report-row:has([data-tooltip]:is(:hover, :focus-visible)) {
+  position: relative;
+  z-index: 1;
+}
+
+.report-id::after {
+  inset-inline-start: 0;
+  translate: none;
 }
 
 .report-table tbody .report-preview {
@@ -371,9 +377,8 @@
 }
 
 .report-table time {
-  display: inline-block;
-  inline-size: 7rem;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .report-summary {
@@ -394,6 +399,11 @@
 .report-row__actions {
   display: flex;
   gap: var(--space-1);
+}
+
+.report-row__actions [data-tooltip]::after {
+  inset-inline: auto 0;
+  translate: none;
 }
 
 .report-icon-button {
@@ -584,10 +594,6 @@
 .report-dialog__header h2 {
   margin: 0;
   font-size: 1.25rem;
-}
-
-.report-dialog__header small {
-  color: var(--color-text-muted);
   overflow-wrap: anywhere;
 }
 
