@@ -4,7 +4,9 @@ import re
 import unicodedata
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 
+from backend.ai.client import Gemini, fallback
 from backend.core.database import Database, audit, utc_now
 from backend.core.storage import Storage, stream_evidence
 from backend.models import local
@@ -105,24 +107,59 @@ def merge_extraction(connection, report_id, candidates, actor):
     replace_entities(connection, report_id, current, actor)
 
 
+def confirmed_quotes(description, extracted) -> list[EntityInput]:
+    items = []
+    for entity in extracted.entities:
+        start = description.find(entity.evidence_quote)
+        if start == -1 or entity.value not in entity.evidence_quote:
+            continue
+        # An exact quote is useful for review. Only the existing core rules or staff decide the role.
+        issuer = entity.issuer.strip().upper() if entity.entity_type == "bank_account" else ""
+        if issuer and not re.search(r"(?<!\w)" + re.escape(issuer) + r"(?!\w)", entity.evidence_quote, re.I):
+            issuer = ""
+        try:
+            item = EntityInput(
+                kind=entity.entity_type, role="unknown", raw_value=entity.value, issuer=issuer or None,
+                quote=entity.evidence_quote, start_offset=start, end_offset=start + len(entity.evidence_quote),
+            )
+            normalize(item)
+        except (HTTPException, ValidationError):
+            continue
+        items.append(item)
+    return items
+
+
 def analyze_report(
     db: Database, storage: Storage, report_id: str, actor: str, high_amount: int, *, claim_token: str | None = None,
+    ai: Gemini | None = None,
 ) -> dict | None:
     with db.session(snapshot=True) as connection:
         report = get_report(connection, report_id, writable=True)
         previous = json.loads(report["analysis_json"] or '{"images":[]}')
     description = report["description"]
-    previous_images = {item["attachment_id"]: item for item in previous["images"] if item["status"] != "unavailable"}
+    cloud_ocr = ai is not None and ai.settings.gemini_send_images
+    previous_images = {
+        item["attachment_id"]: item for item in previous["images"]
+        if item["status"] == "read" or (item["status"] == "empty" and not cloud_ocr)
+    }
     images = []
-    for attachment in attachments(report):
+    for index, attachment in enumerate(attachments(report)):
         if attachment.id in previous_images:
             images.append(previous_images[attachment.id])
             continue
         try:
-            text = local.read_image(b"".join(stream_evidence(storage, attachment.id)))
-            images.append({"attachment_id": attachment.id, "status": "read" if text else "empty", "text": text})
-        except local.ModelUnavailable:
-            images.append({"attachment_id": attachment.id, "status": "unavailable", "text": ""})
+            image = b"".join(stream_evidence(storage, attachment.id))
+            try:
+                text = local.read_image(image)
+            except local.ModelUnavailable:
+                text = None
+            if not text and cloud_ocr and index < 3:
+                text = fallback(lambda: ai.read_image(image, attachment.media_type), text)
+            images.append({
+                "attachment_id": attachment.id,
+                "status": "unavailable" if text is None else "read" if text else "empty",
+                "text": text or "",
+            })
         except (HTTPException, OSError, RuntimeError):
             if claim_token is not None:
                 raise
@@ -137,6 +174,10 @@ def analyze_report(
         candidates.extend(extract_identifiers(image["text"], image["attachment_id"]))
         tactic = tactic or detect_tactic(image["text"], image["attachment_id"])
 
+    extracted = fallback(lambda: ai.extract_report(description), None) if ai else None
+    if extracted:
+        candidates.extend(confirmed_quotes(description, extracted))
+
     with db.session(write=True) as connection:
         current = get_report(connection, report_id, writable=True)
         if current["attachments"] != report["attachments"]:
@@ -147,6 +188,10 @@ def analyze_report(
             raise HTTPException(409, "The analysis job was already reclaimed.")
         merge_extraction(connection, report_id, candidates, actor)
         analysis = {"tactic": tactic, "images": images, "analyzed_at": utc_now()}
+        if extracted:
+            analysis["ai_review"] = extracted.model_dump(exclude={"entities"})
+        elif previous.get("ai_review"):
+            analysis["ai_review"] = previous["ai_review"]
         connection.execute(
             "UPDATE reports SET analysis_json = ? WHERE id = ?",
             (json.dumps(analysis, ensure_ascii=False), report_id),
@@ -173,7 +218,7 @@ def tactic_text(row, tactic):
     return f"query: {tactic['label']}. {without_ids[:1200]}"
 
 
-def similar_reports(db: Database, report_id: str) -> dict:
+def similar_reports(db: Database, report_id: str, *, ai: Gemini | None = None) -> dict:
     with db.session(snapshot=True) as connection:
         report = get_report(connection, report_id, writable=True)
         tactic = report_tactic(report)
@@ -190,8 +235,12 @@ def similar_reports(db: Database, report_id: str) -> dict:
     candidates = [(row, hint) for row in pool if (hint := report_tactic(row)) and tactic and hint["key"] == tactic["key"]]
     suggestions = []
     if candidates:
-        vectors = local.embed([tactic_text(report, tactic)] + [tactic_text(row, hint) for row, hint in candidates])
-        scores = [max(0.0, min(1.0, float(vectors[0] @ other))) for other in vectors[1:]]
+        texts = [tactic_text(report, tactic)] + [tactic_text(row, hint) for row, hint in candidates]
+        scores = fallback(lambda: ai.find_similar_patterns(texts[:9]), None) if ai else None
+        if scores is None:
+            vectors = local.embed(texts)
+            scores = [float(vectors[0] @ other) for other in vectors[1:]]
+        scores = [max(0.0, min(1.0, score)) for score in scores]
         for index in sorted(range(len(scores)), key=scores.__getitem__, reverse=True)[:5]:
             if scores[index] >= .80:
                 row, hint = candidates[index]

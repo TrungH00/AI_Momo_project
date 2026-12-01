@@ -49,7 +49,8 @@ def compare(request: Request, case_id: Identifier, actor: Staff):
 
 @router.post("/{case_id}/ask", response_model=CaseAnswer)
 def ask(request: Request, case_id: Identifier, payload: CaseQuestion, actor: Staff):
-    return case_review.answer_case(request.app.state.database, case_id, payload.question)
+    state = request.app.state
+    return case_review.answer_case(state.database, case_id, payload.question, ai=state.ai)
 
 
 @router.put("/{case_id}/reports", response_model=CaseDetail)

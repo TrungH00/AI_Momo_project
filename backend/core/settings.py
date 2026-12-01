@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -13,16 +13,27 @@ class Settings:
     s3_endpoint_url: str | None = None
     staff_actor: str = "momo_staff"
     run_analysis_worker: bool = True
+    ai_provider: str = "local"
+    gemini_api_key: str = field(default="", repr=False)
+    gemini_model: str = "gemini-3.8-flash"
+    gemini_embed_model: str = "gemini-embedding-2"
+    gemini_send_images: bool = False
+    allowed_origins: tuple[str, ...] = ()
+    expose_docs: bool = True
 
     def __post_init__(self) -> None:
         if len(self.staff_key.encode()) < 32:
             raise ValueError("FB_STAFF_KEY must contain at least 32 bytes.")
         if self.high_amount_vnd <= 0:
             raise ValueError("FB_HIGH_AMOUNT_VND must be positive.")
+        if self.ai_provider not in {"local", "gemini"}:
+            raise ValueError("FB_AI_PROVIDER must be local or gemini.")
+        if "*" in self.allowed_origins:
+            raise ValueError("ALLOWED_ORIGINS must list explicit origins.")
 
     @classmethod
-    def from_env(cls) -> "Settings":
-        return cls(
+    def from_env(cls, **overrides) -> "Settings":
+        values = dict(
             staff_key=os.environ.get("FB_STAFF_KEY", ""),
             data_dir=Path(os.environ.get("FB_DATA_DIR", "data")),
             high_amount_vnd=int(os.environ.get("FB_HIGH_AMOUNT_VND", "5000000")),
@@ -31,4 +42,12 @@ class Settings:
             s3_endpoint_url=os.environ.get("FB_S3_ENDPOINT_URL") or None,
             staff_actor=os.environ.get("FB_STAFF_ACTOR", "momo_staff"),
             run_analysis_worker=os.environ.get("FB_BACKGROUND_ANALYSIS", "1") == "1",
+            ai_provider=os.environ.get("FB_AI_PROVIDER", "local").lower(),
+            gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
+            gemini_model=os.environ.get("GEMINI_MODEL_FAST", "gemini-3.8-flash"),
+            gemini_embed_model=os.environ.get("GEMINI_EMBED_MODEL", "gemini-embedding-2"),
+            gemini_send_images=os.environ.get("FB_GEMINI_SEND_IMAGES") == "1",
+            allowed_origins=tuple(origin.strip() for origin in os.environ.get("ALLOWED_ORIGINS", "").split(",") if origin.strip()),
+            expose_docs=os.environ.get("FB_DOCS", "1") == "1",
         )
+        return cls(**(values | overrides))

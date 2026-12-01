@@ -1,6 +1,7 @@
 import re
 import sqlite3
 
+from backend.ai.client import Gemini, fallback
 from backend.core.database import Database
 from backend.models import local
 from backend.services.case import get_case
@@ -59,7 +60,7 @@ def comparison(connection: sqlite3.Connection, case_id: str) -> dict:
     return {"groups": sorted(groups.values(), key=lambda item: ROW_ORDER[item["state"]])}
 
 
-def answer_case(db: Database, case_id: str, question: str) -> dict:
+def answer_case(db: Database, case_id: str, question: str, *, ai: Gemini | None = None) -> dict:
     with db.session(snapshot=True) as connection:
         compare = comparison(connection, case_id)
         reports = connection.execute(
@@ -113,6 +114,15 @@ def answer_case(db: Database, case_id: str, question: str) -> dict:
         for item in sources if keywords & terms(item["quote"])
     }.values())[:60]
     no_source = {"answer": "Chưa có đoạn nguồn phù hợp để trả lời câu hỏi này.", "sources": []}
+    if ai:
+        # Source text and the existing authority boundary stay on this side of the provider.
+        scope = (sources if "tom tat" in query else candidates)[:20]
+        if scope:
+            selected = fallback(lambda: ai.ask_copilot(question, scope), None)
+            if selected:
+                return {"answer": "Các đoạn nguồn được chọn từ hồ sơ.", "sources": selected}
+            if selected == []:
+                return no_source
     if not candidates:
         return no_source
     try:

@@ -34,7 +34,9 @@ def local_staff(request: Request) -> str:
 
 def create_demo():
     data_dir = Path(os.environ.get("FB_DEMO_DATA_DIR", "data/web-demo"))
-    app = create_app(Settings(secrets.token_urlsafe(32), data_dir, staff_actor=DEMO_ACTOR))
+    app = create_app(Settings.from_env(
+        staff_key=secrets.token_urlsafe(32), data_dir=data_dir, staff_actor=DEMO_ACTOR, allowed_origins=(),
+    ))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.dependency_overrides[staff_actor] = local_staff
     seed_demo(app.state.database, app.state.storage)

@@ -56,6 +56,7 @@ let reportCount;
 let hubAnchor;
 let renderedPage;
 const previewUrls = [];
+const checkedDrafts = new WeakMap();
 
 function route() {
   const [name, id = ""] = location.hash.slice(1).split("/");
@@ -478,6 +479,7 @@ function sendReport(anchor) {
     </div>
     <label class="field">Ảnh bằng chứng<input class="input" name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple>
       <small>Tối đa 5 ảnh, mỗi ảnh tối đa 5 MiB</small></label>
+    <p class="detail-message" data-precheck role="status" hidden></p>
     ${formActions("Gửi phản ánh")}
   </form>`, "send", anchor);
 }
@@ -871,12 +873,33 @@ const forms = {
   "send-report": async (data, _, form) => {
     verifyFiles(data);
     const imported = data.get("source") !== "in_app";
+    const key = formKey;
     if (!imported) for (const key of ["source", "source_ref", "origin_ref"]) data.delete(key);
     for (const key of ["amount_vnd", "transaction_ref", "origin_ref"]) {
       if (!data.get(key)?.trim()) data.delete(key);
     }
+    if (!imported) {
+      const draft = {
+        description: data.get("description"), has_transaction: data.has("transaction_ref"),
+        has_amount: data.has("amount_vnd"), has_images: data.has("images"),
+      };
+      const signature = JSON.stringify(draft);
+      if (checkedDrafts.get(form) !== signature) {
+        const result = await api("/api/customer/reports/pre-check", { method: "POST", json: draft }).catch(() => null);
+        if (!form.isConnected || !hubPopover.matches(":popover-open")) return;
+        const hint = form.querySelector("[data-precheck]");
+        checkedDrafts.set(form, signature);
+        if (result?.missing_prompts?.length) {
+          hint.textContent = result.missing_prompts.join(" ");
+          hint.hidden = false;
+          form.querySelector('[type="submit"]').textContent = "Vẫn gửi phản ánh";
+          return;
+        }
+        hint.hidden = true;
+      }
+    }
     const endpoint = imported ? "/api/inbox/reports" : "/api/customer/reports";
-    const item = await api(endpoint, { method: "POST", body: data, headers: { "Idempotency-Key": formKey } });
+    const item = await api(endpoint, { method: "POST", body: data, headers: { "Idempotency-Key": key } });
     hub.offset = 0;
     if (form.isConnected && hubPopover.matches(":popover-open")) showTracking(item, true);
     else {

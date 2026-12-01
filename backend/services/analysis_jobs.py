@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from threading import Event, Thread
 from uuid import uuid4
 
+from backend.ai.client import Gemini
 from backend.core.database import Database, utc_now
 from backend.core.storage import Storage
 from backend.services.inbox import RISK_QUERY
@@ -87,7 +88,7 @@ def finish(db: Database, job: sqlite3.Row, *, failed: bool) -> None:
         )
 
 
-def process_one(db: Database, storage: Storage, high_amount: int) -> bool:
+def process_one(db: Database, storage: Storage, high_amount: int, *, ai: Gemini | None = None) -> bool:
     job = claim(db, high_amount)
     if job is None:
         return False
@@ -95,7 +96,7 @@ def process_one(db: Database, storage: Storage, high_amount: int) -> bool:
     try:
         analyze_report(
             db, storage, job["report_id"], "analysis_worker", high_amount,
-            claim_token=job["claim_token"],
+            claim_token=job["claim_token"], ai=ai,
         )
     except Exception:
         failed = True
@@ -105,13 +106,13 @@ def process_one(db: Database, storage: Storage, high_amount: int) -> bool:
 
 
 @contextmanager
-def run_worker(db: Database, storage: Storage, high_amount: int):
+def run_worker(db: Database, storage: Storage, high_amount: int, *, ai: Gemini | None = None):
     stop = Event()
 
     def drain():
         while not stop.is_set():
             try:
-                if process_one(db, storage, high_amount):
+                if process_one(db, storage, high_amount, ai=ai):
                     continue
             except Exception:
                 logger.exception("The analysis queue will be checked again")

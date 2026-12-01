@@ -162,7 +162,7 @@ def relationship_graph(request: Request, report_id: Identifier, actor: Staff):
 @router.post("/reports/{report_id}/analysis", response_model=ReportDetail)
 def analyze(request: Request, report_id: Identifier, actor: Staff):
     state = request.app.state
-    return intelligence.analyze_report(state.database, state.storage, report_id, actor, state.settings.high_amount_vnd)
+    return intelligence.analyze_report(state.database, state.storage, report_id, actor, state.settings.high_amount_vnd, ai=state.ai)
 
 
 @router.get("/reports/{report_id}/analysis-job", response_model=AnalysisJob)
@@ -182,7 +182,8 @@ def queue_analysis(request: Request, report_id: Identifier, actor: Staff):
 @router.post("/reports/{report_id}/similarities", response_model=RelationshipGraph)
 def similar(request: Request, report_id: Identifier, actor: Staff):
     try:
-        return intelligence.similar_reports(request.app.state.database, report_id)
+        state = request.app.state
+        return intelligence.similar_reports(state.database, report_id, ai=state.ai)
     except ModelUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
 

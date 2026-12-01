@@ -18,10 +18,17 @@ class ImageReading(BaseModel):
     text: str = ""
 
 
+class AIReview(BaseModel):
+    scam_pattern: str
+    scam_summary: str
+    missing_info: list[str]
+
+
 class ReportAnalysis(BaseModel):
     tactic: Tactic | None = None
     images: list[ImageReading]
     analyzed_at: str
+    ai_review: AIReview | None = None
 
 
 class ReportCompleteness(BaseModel):

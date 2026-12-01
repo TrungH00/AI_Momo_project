@@ -431,6 +431,11 @@ export function analysisView(report, highlighting) {
   const list = report.entities.map((item) => entityButton(item)).join("");
   const attachments = report.attachments.map((item, index) => action(`Ảnh ${index + 1}`, "open-image", "paperclip", "small attachment", item.id)).join("");
   const analysis = report.analysis;
+  const ai = analysis?.ai_review;
+  const aiPatterns = {
+    fake_shipper: "Giả danh giao hàng", fake_authority: "Giả danh cơ quan chức năng", advance_fee_scam: "Yêu cầu nộp phí trước",
+    account_takeover: "Chiếm quyền tài khoản", fake_investment: "Mời đầu tư giả", other: "Chưa rõ thủ đoạn",
+  };
   const missing = report.completeness.missing;
   const status = { queued: "Đang chờ phân tích", running: "Đang đọc lời kể và ảnh", failed: "Chưa phân tích được. Có thể thử lại." };
   const analyzing = ["queued", "running"].includes(report.analysis_state);
@@ -458,6 +463,10 @@ export function analysisView(report, highlighting) {
             <blockquote class="evidence-quote">${esc(analysis.tactic.quote)}</blockquote>
             ${analysis.tactic.attachment_id ? action("Mở ảnh nguồn", "open-image", "paperclip", "small", analysis.tactic.attachment_id) : ""}
           </div>` : analysis ? '<p class="section-note">Chưa đủ dấu hiệu để gợi ý thủ đoạn.</p>' : ""}
+          ${ai ? `<div><p class="micro muted">Gợi ý AI cần rà soát</p>
+            <strong>${esc(aiPatterns[ai.scam_pattern] || aiPatterns.other)}</strong>
+            <p class="section-note">${esc(ai.scam_summary)}</p>
+            ${ai.missing_info.length ? `<ul>${ai.missing_info.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>` : ""}</div>` : ""}
           ${missing.length ? `<p class="detail-message"><strong>Có thể bổ sung</strong> ${esc(missing.join(", "))}.</p>` :
             '<p class="section-note"><span class="badge green">Đủ thông tin gửi ban đầu</span></p>'}
           ${list ? `<div><h3 class="subheading">Định danh từ bằng chứng</h3><div class="entity-list">${list}</div>

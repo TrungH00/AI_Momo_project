@@ -32,6 +32,19 @@ Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy đư�
 ## Chạy và tích hợp
 
 <details>
+<summary>Tích hợp AI của Hieu</summary>
+
+Bản web dùng xử lý local mặc định. Pre-check gợi ý trường có thể bổ sung trước khi gửi phản ánh. Người gửi vẫn có thể tiếp tục ngay ở lần xác nhận kế tiếp. API AI đi qua luồng tiếp nhận, phân tích nền, liên kết và hồ sơ đang có.
+
+Để dùng Gemini trong môi trường đã được phép xử lý dữ liệu, cài `requirements-gemini.txt`, đặt `FB_AI_PROVIDER=gemini` và `GEMINI_API_KEY`. Có thể đặt `GEMINI_MODEL_FAST` và `GEMINI_EMBED_MODEL` để chọn model được cấp quyền. `/health` cho biết provider đã được cấu hình. Khi provider gặp lỗi, các thao tác dùng kết quả xử lý local. Ảnh được đọc local trước. Chỉ bật `FB_GEMINI_SEND_IMAGES=1` nếu ảnh bằng chứng được phép gửi cho Gemini. Việc che số điện thoại, số tài khoản, email và URL theo mẫu không ẩn danh toàn bộ lời kể.
+
+Pre-check giới hạn theo IP và toàn tiến trình. Gemini có giới hạn riêng theo tiến trình. Cấu hình `ALLOWED_ORIGINS` bằng danh sách origin cụ thể nếu triển khai frontend khác origin. Đặt `FB_DOCS=0` để tắt Swagger, ReDoc và OpenAPI công khai. Các thiết lập có thể truyền qua môi trường hoặc qua `--env-file` của Uvicorn.
+
+Để nạp 12 phản ánh tổng hợp vào một thư mục dữ liệu riêng, chạy `python -m scripts.seed_mock_data --data-dir data/ai-demo`. Chạy lại giữ nguyên các phản ánh đã có. Kiểm thử ngầm bằng `python -m unittest discover -s tests -v`. Nhóm test tích hợp dùng phản hồi Gemini mô phỏng.
+
+</details>
+
+<details>
 <summary>Chạy web demo</summary>
 
 Tại thư mục repo, dùng môi trường Python đã cài các thư viện trong `requirements.txt`. Chuẩn bị bộ đọc ảnh tiếng Việt và mô hình tìm tương đồng một lần trước khi chạy.

@@ -3,8 +3,10 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Header, HTTPException, Request, Response, UploadFile
 from pydantic import ValidationError
 
+from backend.ai.client import fallback
 from backend.core.storage import read_images
 from backend.models.records import customer_view
+from backend.schemas.ai_extraction import PreCheckInput, PreCheckResult
 from backend.schemas.core import Identifier, LookupInput, Reference, ReportInput
 from backend.schemas.responses import Submitted, Tracking
 from backend.services.intake import idempotency_key, lookup, submit, supplement
@@ -15,6 +17,25 @@ ReportText = Annotated[str, Form(min_length=1, max_length=12_000)]
 TransactionRef = Annotated[Reference | None, Form()]
 AmountVnd = Annotated[int | None, Form(ge=0, le=10**15)]
 RequestKey = Annotated[str | None, Header(alias="Idempotency-Key")]
+PRECHECK_PROMPTS = {
+    "transaction": "Bạn có thể bổ sung mã giao dịch nếu có.",
+    "amount": "Bạn có thể bổ sung số tiền đã chuyển hoặc bị yêu cầu chuyển.",
+    "images": "Bạn có thể đính kèm ảnh tin nhắn hoặc biên nhận nếu có.",
+}
+
+
+@router.post("/reports/pre-check", response_model=PreCheckResult)
+def precheck(request: Request, payload: PreCheckInput):
+    state = request.app.state
+    host = request.client.host if request.client else "unknown"
+    if not state.precheck_limit.allow(host):
+        raise HTTPException(429, "Bạn có thể gửi phản ánh hoặc thử kiểm tra lại sau.", headers={"Retry-After": "60"})
+    missing = [key for key, present in (
+        ("transaction", payload.has_transaction), ("amount", payload.has_amount), ("images", payload.has_images),
+    ) if not present]
+    draft = fallback(lambda: state.ai.precheck_report(payload.description, missing), None) if state.ai and missing else None
+    ranked = [key for key in (draft.fields if draft else []) if key in missing]
+    return {"missing_prompts": [PRECHECK_PROMPTS[key] for key in list(dict.fromkeys(ranked + missing))[:2]]}
 
 
 def report_form(description: str, transaction_ref: str | None, amount_vnd: int | None) -> ReportInput:
