@@ -8,17 +8,20 @@ from backend.models.records import entity_view, record_id, report_view
 
 
 RISK_QUERY = """
-WITH scored AS (
+WITH duplicate_pairs AS MATERIALIZED (
+    SELECT left_report_id, right_report_id FROM report_duplicate_pairs
+), duplicate_reports AS (
+    SELECT left_report_id AS id FROM duplicate_pairs
+    UNION SELECT right_report_id FROM duplicate_pairs
+), scored AS (
     SELECT r.*, 45 * r.urgent AS urgency_points,
         CASE WHEN r.amount_vnd >= :high_amount THEN 30 ELSE 0 END AS amount_points,
         CASE WHEN EXISTS (
             SELECT 1 FROM entities e JOIN blacklist b USING (kind, normalized_value, issuer)
             WHERE e.report_id = r.id AND e.verified = 1 AND e.role = 'suspect' AND b.case_id IS NOT r.case_id
         ) THEN 25 ELSE 0 END AS blacklist_points,
-        EXISTS (
-            SELECT 1 FROM report_duplicate_pairs p WHERE p.left_report_id = r.id OR p.right_report_id = r.id
-        ) AS possible_duplicate
-    FROM reports r
+        d.id IS NOT NULL AS possible_duplicate
+    FROM reports r LEFT JOIN duplicate_reports d ON d.id = r.id
 ), totals AS (
     SELECT scored.*, urgency_points + amount_points + blacklist_points AS risk_score FROM scored
 ), ranked AS (

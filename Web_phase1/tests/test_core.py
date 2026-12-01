@@ -132,7 +132,8 @@ class CoreTest(unittest.TestCase):
         report = intake.json()
         other = self.submit(f"Tôi nhận cuộc gọi từ số {PHONE} yêu cầu xác minh.", source="email")
         hotline = self.submit(f"Số tổng đài: {PHONE}", source="cs")
-        for item in (other, hotline):
+        unsure = self.submit(f"Tôi chưa biết đây có phải số người gọi: {PHONE}", source="email")
+        for item in (other, hotline, unsure):
             response = self.client.post(f"/api/inbox/reports/{item['id']}/analysis", headers=STAFF)
             self.assertEqual(response.status_code, 200, response.text)
         path = f"/api/inbox/reports/{report['id']}"
@@ -444,7 +445,7 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(detail["description"], "Được tạo trước khi nâng cấp")
         self.assertEqual(detail["analysis_state"], "queued")
         with self.db.session() as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 5)
 
     def test_work_queue_review_groups_and_copies(self):
         path = "/api/inbox/work-queue"

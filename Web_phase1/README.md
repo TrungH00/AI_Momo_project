@@ -29,6 +29,13 @@ Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy đư�
 
 ![Lưu đồ FraudBridge từ tiếp nhận phản ánh, bổ sung ảnh và đối chiếu bằng chứng đến chốt hồ sơ](docs/FraudBridge-Core-Workflow.png)
 
+1. **Tiếp nhận.** Lưu phản ánh gốc, cấp mã tra cứu và đưa việc đọc lời kể, ảnh vào hàng đợi phân tích.
+2. **Rà bằng chứng.** SQLite dò phản ánh có thể trùng qua mã nguồn gốc, mã giao dịch, dấu vân tay nội dung và mã băm ảnh. Bản chuyển tiếp có cùng mã nguồn gốc được hiển thị chung. Số điện thoại chưa rõ vai trò được giữ để xác minh.
+3. **Xếp hàng theo vụ việc.** Hàng chờ ưu tiên theo độ cấp bách, số tiền và danh sách theo dõi. Hệ thống gợi ý gom khi các phản ánh độc lập có chung bằng chứng của đối tượng nghi vấn. Nhân viên mở đoạn nguồn, tách phản ánh hoặc duyệt gom vào hồ sơ.
+4. **Chốt hồ sơ.** Lưu kết luận, lịch sử xử lý và trạng thái để khách tra cứu. Nhân viên có thể xuất Excel.
+
+Khi khởi động, SQLite tự nâng lên phiên bản 5. Bản này cập nhật truy vấn dò trùng và tận dụng chỉ mục hiện có. Phản ánh, bằng chứng và hồ sơ đã lưu được giữ nguyên.
+
 ## Chạy web demo
 
 Trên Windows, dùng PowerShell tại thư mục `Web_phase1` với Python 3.12 64-bit. Lần đầu cần kết nối Internet để cài thư viện và tải mô hình.
@@ -68,6 +75,13 @@ Dùng khóa vừa hiện trong **Authorize** để thử API của đội ngũ M
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+
+**Dữ liệu kiểm thử.** Bộ 26 phản ánh giả lập kiểm tra vai trò số điện thoại, ngân hàng phát hành, URL, phản ánh chuyển tiếp, ảnh cần xác nhận và gợi ý tương đồng. Bộ thử tải kiểm tra lọc phản ánh, gom cụm và đếm mục trong hàng chờ. Mỗi lệnh tạo database riêng trong `data/`. Dùng `--data-dir` để chọn thư mục trống khi chạy lại. Tùy chọn `--with-ai` dùng bộ đọc ảnh và mô hình đã tải ở bước chạy demo.
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.review_data review --with-ai
+.\.venv\Scripts\python.exe -m backend.review_data load --count 1000
 ```
 
 </details>
