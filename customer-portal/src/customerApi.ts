@@ -1,3 +1,5 @@
+import type { CopyKey, Message } from './messages';
+
 export type Tracking = {
   lookup_code: string;
   status: 'received' | 'in_review' | 'resolved';
@@ -9,14 +11,13 @@ export type Tracking = {
 
 export type Receipt = Tracking & { id: string };
 
-export const categoryLabels = {
-  'Suspicious Transaction': 'Giao dịch đáng ngờ',
-  'Suspected Scam / Fraud': 'Nghi ngờ bị lừa đảo',
-  'Suspicious Account': 'Tài khoản đáng ngờ',
-  'Phishing / Fake Website': 'Website hoặc đường dẫn giả mạo',
-  'Account Security Issue': 'Vấn đề bảo mật tài khoản',
-  Other: 'Vấn đề khác',
-} as const;
+export const categoryMessages = {
+  'Suspicious Transaction': 'categoryTransaction',
+  'Suspected Scam / Fraud': 'categoryScam',
+  'Suspicious Account': 'categoryAccount',
+  'Phishing / Fake Website': 'categoryPhishing',
+  Other: 'categoryOther',
+} as const satisfies Record<string, CopyKey>;
 
 export type Incident = {
   category: string;
@@ -34,36 +35,36 @@ export const initialIncident: Incident = {
   recipient: '', channel: '', link: '', description: '',
 };
 
-export type IncidentErrors = Partial<Record<keyof Incident, string>>;
+export type IncidentErrors = Partial<Record<keyof Incident, CopyKey>>;
 
 export function validateIncident(incident: Incident): IncidentErrors {
   const errors: IncidentErrors = {};
-  if (!Object.hasOwn(categoryLabels, incident.category)) errors.category = 'Vui lòng chọn loại vấn đề.';
-  if (!incident.description.trim()) errors.description = 'Vui lòng mô tả sự việc bạn gặp phải.';
-  if (incident.description.length > 9000) errors.description = 'Mô tả tối đa 9.000 ký tự.';
-  if (incident.occurred && Number.isNaN(new Date(incident.occurred).getTime())) errors.occurred = 'Vui lòng nhập ngày giờ hợp lệ.';
-  if (incident.transaction.trim().length > 160) errors.transaction = 'Mã giao dịch tối đa 160 ký tự.';
+  if (!Object.hasOwn(categoryMessages, incident.category)) errors.category = 'validationCategory';
+  if (!incident.description.trim()) errors.description = 'validationDescription';
+  if (incident.description.length > 9000) errors.description = 'validationDescriptionLength';
+  if (incident.occurred && Number.isNaN(new Date(incident.occurred).getTime())) errors.occurred = 'validationDate';
+  if (incident.transaction.trim().length > 160) errors.transaction = 'validationTransaction';
   if (incident.amount && (!/^\d+$/.test(incident.amount) || Number(incident.amount) > 10 ** 15)) {
-    errors.amount = 'Vui lòng nhập số nguyên từ 0 đến 1.000.000.000.000.000 đồng.';
+    errors.amount = 'validationAmount';
   }
-  if (incident.recipient.length > 300) errors.recipient = 'Nhập tối đa 300 ký tự.';
-  if (incident.channel.length > 120) errors.channel = 'Nhập tối đa 120 ký tự.';
+  if (incident.recipient.length > 300) errors.recipient = 'validationRecipient';
+  if (incident.channel.length > 120) errors.channel = 'validationChannel';
   if (incident.link.trim()) {
     try {
       const url = new URL(incident.link.trim());
       if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !url.hostname
         || url.username || url.password || incident.link.trim().length > 2048) throw new Error();
     } catch {
-      errors.link = 'Nhập đường dẫn bắt đầu bằng http:// hoặc https://, tối đa 2.048 ký tự.';
+      errors.link = 'validationLink';
     }
   }
   return errors;
 }
 
-export function incidentTime(instant: string) {
+export function incidentTime(instant: string, locale: string) {
   if (!instant) return '';
   const date = new Date(instant);
-  return date.toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' });
+  return date.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export function reportFields(incident: Incident) {
@@ -83,33 +84,41 @@ export const maxImages = 5;
 export const imageTypes = 'image/jpeg,image/png,image/webp';
 const maxImageSize = 5 * 1024 * 1024;
 
-export function validateFiles(files: File[]) {
-  if (files.length > maxImages) return 'Bạn có thể đính kèm tối đa 5 ảnh.';
+export function validateFiles(files: File[]): Message | undefined {
+  if (files.length > maxImages) return 'imageCount';
   for (const file of files) {
     const validType = file.type ? imageTypes.split(',').includes(file.type) : /\.(?:jpe?g|png|webp)$/i.test(file.name);
-    if (!validType) return `Tệp ${file.name} phải có định dạng JPEG, PNG hoặc WebP.`;
-    if (!file.size || file.size > maxImageSize) return `Tệp ${file.name} phải có nội dung và dung lượng tối đa 5 MiB.`;
+    if (!validType) return { key: 'imageType', values: { file: file.name } };
+    if (!file.size || file.size > maxImageSize) return { key: 'imageSize', values: { file: file.name } };
   }
-  return '';
+  return undefined;
 }
 
 function addImages(payload: FormData, files: File[]) {
   for (const file of files) payload.append('images', file);
 }
 
-const responseMessages = new Map([
-  ['Open FraudBridge to submit this request.', 'Vui lòng mở Trung tâm hỗ trợ để gửi yêu cầu.'],
-  ['The request exceeds the upload limit.', 'Dung lượng đính kèm vượt quá giới hạn. Vui lòng giảm dung lượng ảnh và thử lại.'],
-  ['Send up to 5 images per request.', 'Bạn có thể đính kèm tối đa 5 ảnh mỗi lần gửi.'],
-  ['Image exceeds 5 MiB.', 'Mỗi ảnh có dung lượng tối đa 5 MiB.'],
-  ['Image exceeds 25 megapixels.', 'Một hoặc nhiều ảnh vượt quá giới hạn độ phân giải 25 megapixel.'],
-  ['This evidence request is no longer open.', 'Yêu cầu bổ sung ảnh đã đóng. Vui lòng tra cứu lại trạng thái.'],
-  ['Report already has the maximum number of images (25).', 'Yêu cầu đã có đủ 25 ảnh đính kèm.'],
-  ['Attach at least one new image.', 'Vui lòng đính kèm ít nhất một ảnh chưa gửi trước đó.'],
-  ['Evidence storage is temporarily unavailable.', 'Hiện chưa thể lưu ảnh đính kèm. Bạn vui lòng thử lại sau ít phút.'],
+const responseMessages = new Map<string, CopyKey>([
+  ['Open FraudBridge to submit this request.', 'apiForbidden'],
+  ['The request exceeds the upload limit.', 'apiUploadLimit'],
+  ['Send up to 5 images per request.', 'apiImageCount'],
+  ['Image exceeds 5 MiB.', 'apiImageSize'],
+  ['Image exceeds 25 megapixels.', 'apiImageResolution'],
+  ['This evidence request is no longer open.', 'apiEvidenceClosed'],
+  ['Report already has the maximum number of images (25).', 'apiImageTotal'],
+  ['Attach at least one new image.', 'apiNewImage'],
+  ['Evidence storage is temporarily unavailable.', 'apiStorage'],
 ]);
 
-const unconfirmedResponse = 'Chưa thể xác nhận kết quả. Bạn vui lòng thử lại sau ít phút.';
+class CustomerRequestError extends Error {
+  constructor(readonly key: CopyKey) {
+    super(key);
+  }
+}
+
+export function requestErrorMessage(failure: unknown, fallback: CopyKey) {
+  return failure instanceof CustomerRequestError ? failure.key : fallback;
+}
 
 async function customerRequest<T>(path: string, body: BodyInit, headers?: HeadersInit): Promise<T> {
   let response: Response;
@@ -118,23 +127,23 @@ async function customerRequest<T>(path: string, body: BodyInit, headers?: Header
       method: 'POST', body, headers, cache: 'no-store', mode: 'same-origin', referrerPolicy: 'no-referrer',
     });
   } catch {
-    throw new Error('Chưa thể kết nối với Trung tâm hỗ trợ. Bạn vui lòng kiểm tra kết nối và thử lại.');
+    throw new CustomerRequestError('apiNetwork');
   }
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     const message = typeof error?.detail === 'string' ? responseMessages.get(error.detail) : undefined;
-    if (message) throw new Error(message);
-    if (response.status === 404 && path) throw new Error('Không tìm thấy yêu cầu với mã tra cứu này.');
-    if (response.status === 413) throw new Error('Một hoặc nhiều ảnh vượt quá giới hạn tải lên.');
-    if (response.status === 415) throw new Error('Một hoặc nhiều tệp không phải ảnh JPEG, PNG hoặc WebP hợp lệ.');
-    if (response.status === 409) throw new Error('Không thể gửi lại thông tin này. Bạn vui lòng kiểm tra yêu cầu và thử lại.');
-    if (response.status === 422) throw new Error('Bạn vui lòng kiểm tra thông tin và ảnh đính kèm rồi thử lại.');
-    throw new Error('Chưa thể xử lý yêu cầu. Bạn vui lòng thử lại sau ít phút.');
+    if (message) throw new CustomerRequestError(message);
+    if (response.status === 404 && path) throw new CustomerRequestError('apiNotFound');
+    if (response.status === 413) throw new CustomerRequestError('apiImagesTooLarge');
+    if (response.status === 415) throw new CustomerRequestError('apiImageInvalid');
+    if (response.status === 409) throw new CustomerRequestError('apiConflict');
+    if (response.status === 422) throw new CustomerRequestError('apiValidation');
+    throw new CustomerRequestError('apiError');
   }
   if (!response.headers.get('content-type')?.includes('application/json')) {
-    throw new Error(unconfirmedResponse);
+    throw new CustomerRequestError('apiUnconfirmed');
   }
-  return response.json().catch(() => { throw new Error(unconfirmedResponse); });
+  return response.json().catch(() => { throw new CustomerRequestError('apiUnconfirmed'); });
 }
 
 export function submitReport(fields: ReturnType<typeof reportFields>, files: File[], key: string) {

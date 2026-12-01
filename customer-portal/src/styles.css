@@ -54,7 +54,7 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   gap: clamp(2.25rem, 6vw, 5.25rem);
   max-inline-size: 72rem;
   margin-inline: auto;
-  padding: clamp(2rem, 6vw, 4.75rem) clamp(1rem, 4vw, 3rem) 4rem;
+  padding: clamp(2rem, 6vw, 4.75rem) clamp(1rem, 4vw, 3rem) 5rem;
   align-items: start;
 }
 
@@ -281,6 +281,62 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .field textarea { min-block-size: 7rem; resize: vertical; }
 .field :is(input, textarea)::placeholder { color: #716873; }
 .field [aria-invalid='true'] { border-color: var(--accent); }
+
+.category-select { position: relative; }
+
+.field .category-select select {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.field .category-select select:hover { background: #f2eef0; }
+.field .category-select select:focus-visible { outline-color: #58646e; }
+
+.category-select svg {
+  position: absolute;
+  inset-inline-end: 0.8rem;
+  inset-block-start: 50%;
+  color: var(--muted);
+  pointer-events: none;
+  translate: 0 -50%;
+}
+
+.language-switcher {
+  position: fixed;
+  z-index: 5;
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  inset-block-end: max(1rem, env(safe-area-inset-bottom));
+  display: grid;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: 0 2px 10px rgb(36 29 35 / 8%);
+}
+
+.language-switcher svg {
+  position: absolute;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.language-switcher svg:first-child { inset-inline-start: 0.65rem; }
+.language-switcher svg:last-child { inset-inline-end: 0.65rem; }
+
+.language-switcher select {
+  min-block-size: 2.75rem;
+  padding-inline: 2.1rem 1.9rem;
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
 
 .incident-details {
   padding: 0.7rem 0.85rem;

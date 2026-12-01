@@ -1,21 +1,24 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Check, CheckCircle2, Clipboard } from 'lucide-react';
+import { Check, CheckCircle2, ChevronRight, Clipboard } from 'lucide-react';
 import {
-  categoryLabels, incidentTime, initialIncident, reportFields, submitReport, validateFiles, validateIncident,
+  categoryMessages, incidentTime, initialIncident, reportFields, requestErrorMessage, submitReport, validateFiles, validateIncident,
   type Incident, type IncidentErrors, type Receipt,
 } from './customerApi';
+import { useLanguage } from './i18n';
+import type { CopyKey, Message } from './messages';
 import { UploadImages } from './UploadImages';
 
-const steps = ['Thông tin sự việc', 'Tài liệu đính kèm', 'Kiểm tra và gửi'] as const;
+const steps = ['stepIncident', 'stepEvidence', 'stepReview'] as const;
 type Step = 0 | 1 | 2;
 
 export function ReportWizard({ onTrack, onSubmitted }: { onTrack: (code: string) => void; onSubmitted: () => void }) {
+  const { t } = useLanguage();
   const [step, setStep] = useState<Step>(0);
   const [incident, setIncident] = useState<Incident>(initialIncident);
   const [errors, setErrors] = useState<IncidentErrors>({});
   const [files, setFiles] = useState<File[]>([]);
   const [agreed, setAgreed] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Message>();
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<Receipt>();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -31,13 +34,13 @@ export function ReportWizard({ onTrack, onSubmitted }: { onTrack: (code: string)
     setIncident((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
     setAgreed(false);
-    setError('');
+    setError(undefined);
   }
 
   function selectStep(next: Step) {
     moved.current = true;
     setStep(next);
-    setError('');
+    setError(undefined);
   }
 
   async function advance(event: FormEvent<HTMLFormElement>) {
@@ -63,7 +66,7 @@ export function ReportWizard({ onTrack, onSubmitted }: { onTrack: (code: string)
       return;
     }
     if (!agreed) {
-      setError('Vui lòng xác nhận đồng ý gửi thông tin và tài liệu đính kèm.');
+      setError('consentRequired');
       document.getElementById('report-consent')?.focus();
       return;
     }
@@ -76,13 +79,13 @@ export function ReportWizard({ onTrack, onSubmitted }: { onTrack: (code: string)
 
     const fields = reportFields(incident);
     if (Array.from(fields.description).length > 12_000) {
-      setError('Thông tin yêu cầu quá dài. Vui lòng rút gọn mô tả hoặc phần thông tin bổ sung.');
+      setError('reportTooLong');
       return;
     }
 
     inFlight.current = true;
     setBusy(true);
-    setError('');
+    setError(undefined);
     try {
       const fingerprint = JSON.stringify(fields);
       const last = attempt.current;
@@ -97,7 +100,7 @@ export function ReportWizard({ onTrack, onSubmitted }: { onTrack: (code: string)
       setFiles([]);
       attempt.current = null;
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Chưa thể xác nhận yêu cầu đã được gửi. Bạn vui lòng thử lại.');
+      setError(requestErrorMessage(failure, 'submitFallback'));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -107,23 +110,23 @@ export function ReportWizard({ onTrack, onSubmitted }: { onTrack: (code: string)
   if (receipt) return <ReportReceipt receipt={receipt} heading={heading} onTrack={onTrack} />;
 
   return (
-    <section className="surface" aria-label="Gửi yêu cầu hỗ trợ">
-      <ol className="progress" aria-label="Các bước gửi yêu cầu hỗ trợ">
+    <section className="surface" aria-label={t('homeAction')}>
+      <ol className="progress" aria-label={t('progress')}>
         {steps.map((label, index) => (
           <li key={label} aria-current={index === step ? 'step' : undefined} data-complete={index < step}>
             <span className="progress-marker" aria-hidden="true">
               {index < step ? <Check size={14} strokeWidth={2.5} /> : index + 1}
             </span>
-            <span className="progress-label">{label}</span>
+            <span className="progress-label">{t(label)}</span>
           </li>
         ))}
       </ol>
       <form className="wizard-form" onSubmit={(event) => void advance(event)} noValidate>
-        <h2 tabIndex={-1} ref={heading}>{steps[step]}</h2>
+        <h2 tabIndex={-1} ref={heading}>{t(steps[step])}</h2>
         {step === 0 && <IncidentFields incident={incident} errors={errors} change={change} />}
         {step === 1 && (
           <>
-            <p className="muted">Bạn có thể gửi ảnh chụp giao dịch, tin nhắn hoặc trang đáng ngờ để chúng tôi hiểu rõ hơn về sự việc. Bạn có thể bỏ qua bước này.</p>
+            <p className="muted">{t('evidenceHelp')}</p>
             <UploadImages files={files} onChange={(next) => {
               setFiles(next);
               setAgreed(false);
@@ -135,17 +138,17 @@ export function ReportWizard({ onTrack, onSubmitted }: { onTrack: (code: string)
             <ReviewDetails incident={incident} files={files} busy={busy} onEdit={selectStep} />
             <label className="consent" htmlFor="report-consent">
               <input id="report-consent" type="checkbox" required checked={agreed} disabled={busy}
-                onChange={(event) => { setAgreed(event.target.checked); setError(''); }} />
-              <span>Tôi đồng ý gửi thông tin và tài liệu đính kèm để đội ngũ FraudBridge xem xét.</span>
+                onChange={(event) => { setAgreed(event.target.checked); setError(undefined); }} />
+              <span>{t('consent')}</span>
             </label>
           </>
         )}
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert">{t(error)}</p>}
         <div className="form-actions">
           {step > 0 && <button className="button secondary" type="button" disabled={busy}
-            onClick={() => selectStep(step === 2 ? 1 : 0)}>Quay lại</button>}
+            onClick={() => selectStep(step === 2 ? 1 : 0)}>{t('back')}</button>}
           <button className="button primary" type="submit" disabled={busy}>
-            {busy ? 'Đang gửi yêu cầu…' : step === 2 ? 'Gửi yêu cầu' : 'Tiếp tục'}
+            {t(busy ? 'sending' : step === 2 ? 'submit' : 'continue')}
           </button>
         </div>
       </form>
@@ -154,14 +157,15 @@ export function ReportWizard({ onTrack, onSubmitted }: { onTrack: (code: string)
 }
 
 function Field({ field, label, required, helper, error, children }: {
-  field: keyof Incident; label: string; required?: boolean; helper?: string; error?: string; children: ReactNode;
+  field: keyof Incident; label: string; required?: boolean; helper?: string; error?: CopyKey; children: ReactNode;
 }) {
+  const { t } = useLanguage();
   return (
     <div className="field">
-      <label htmlFor={`incident-${field}`}>{label} <span className={required ? 'required' : 'optional'}>{required ? 'Bắt buộc' : 'Không bắt buộc'}</span></label>
+      <label htmlFor={`incident-${field}`}>{label} <span className={required ? 'required' : 'optional'}>{t(required ? 'required' : 'optional')}</span></label>
       {helper && <p className="field-help" id={`incident-${field}-help`}>{helper}</p>}
       {children}
-      {error && <p className="field-error" id={`incident-${field}-error`} role="alert">{error}</p>}
+      {error && <p className="field-error" id={`incident-${field}-error`} role="alert">{t(error)}</p>}
     </div>
   );
 }
@@ -169,6 +173,8 @@ function Field({ field, label, required, helper, error, children }: {
 function IncidentFields({ incident, errors, change }: {
   incident: Incident; errors: IncidentErrors; change: (field: keyof Incident, value: string) => void;
 }) {
+  const { t } = useLanguage();
+
   function bind(field: keyof Incident) {
     return {
       id: `incident-${field}`, value: incident[field],
@@ -183,38 +189,41 @@ function IncidentFields({ incident, errors, change }: {
   }
   return (
     <>
-      <Field field="category" label="Bạn đang cần hỗ trợ về vấn đề gì?" required error={errors.category}
-        helper="Vui lòng chọn loại vấn đề phù hợp nhất với sự việc bạn gặp phải.">
-        <select required {...bind('category')}>
-          <option value="" disabled>Chọn loại vấn đề</option>
-          {Object.entries(categoryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
+      <Field field="category" label={t('categoryQuestion')} required error={errors.category}
+        helper={t('categoryHelp')}>
+        <div className="category-select">
+          <select required {...bind('category')}>
+            <option value="" disabled>{t('categoryPlaceholder')}</option>
+            {Object.entries(categoryMessages).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+          </select>
+          <ChevronRight size={19} aria-hidden="true" />
+        </div>
       </Field>
-      <Field field="description" label="Mô tả sự việc" required error={errors.description}>
-        <textarea required rows={5} maxLength={9000} placeholder="Hãy mô tả chuyện đã xảy ra và cách bạn phát hiện sự việc." {...bind('description')} />
+      <Field field="description" label={t('description')} required error={errors.description}>
+        <textarea required rows={5} maxLength={9000} placeholder={t('descriptionPlaceholder')} {...bind('description')} />
       </Field>
       <details className="incident-details" open={Boolean(incident.occurred || incident.channel || incident.transaction
         || incident.amount || incident.recipient || incident.link) || undefined}>
-        <summary>Thông tin bổ sung về sự việc <span className="optional">Không bắt buộc</span></summary>
+        <summary>{t('additionalDetails')} <span className="optional">{t('optional')}</span></summary>
         <div className="incident-details__fields">
           <div className="field-grid">
-            <Field field="occurred" label="Ngày và giờ xảy ra sự việc" error={errors.occurred}>
+            <Field field="occurred" label={t('incidentDate')} error={errors.occurred}>
               <input type="datetime-local" {...bind('occurred')} />
             </Field>
-            <Field field="channel" label="Ứng dụng hoặc kênh xảy ra sự việc" error={errors.channel}>
-              <input type="text" maxLength={120} placeholder="Ví dụ: tin nhắn hoặc ứng dụng ngân hàng" {...bind('channel')} />
+            <Field field="channel" label={t('channel')} error={errors.channel}>
+              <input type="text" maxLength={120} placeholder={t('channelPlaceholder')} {...bind('channel')} />
             </Field>
-            <Field field="transaction" label="Mã giao dịch" error={errors.transaction}>
-              <input type="text" maxLength={160} placeholder="Nhập mã giao dịch nếu có" {...bind('transaction')} />
+            <Field field="transaction" label={t('transactionId')} error={errors.transaction}>
+              <input type="text" maxLength={160} placeholder={t('transactionPlaceholder')} {...bind('transaction')} />
             </Field>
-            <Field field="amount" label="Số tiền giao dịch (đồng)" error={errors.amount}>
-              <input type="text" inputMode="numeric" maxLength={16} placeholder="Ví dụ: 250000" {...bind('amount')} />
+            <Field field="amount" label={t('transactionAmount')} error={errors.amount}>
+              <input type="text" inputMode="numeric" maxLength={16} placeholder={t('amountPlaceholder')} {...bind('amount')} />
             </Field>
           </div>
-          <Field field="recipient" label="Người nhận hoặc tài khoản liên quan" error={errors.recipient}>
-            <input type="text" maxLength={300} placeholder="Tên người nhận hoặc thông tin nhận diện tài khoản" {...bind('recipient')} />
+          <Field field="recipient" label={t('recipient')} error={errors.recipient}>
+            <input type="text" maxLength={300} placeholder={t('recipientPlaceholder')} {...bind('recipient')} />
           </Field>
-          <Field field="link" label="Đường dẫn đáng ngờ" error={errors.link}>
+          <Field field="link" label={t('suspiciousLink')} error={errors.link}>
             <input type="url" maxLength={2048} placeholder="https://…" {...bind('link')} />
           </Field>
         </div>
@@ -226,45 +235,48 @@ function IncidentFields({ incident, errors, change }: {
 function ReviewDetails({ incident, files, busy, onEdit }: {
   incident: Incident; files: File[]; busy: boolean; onEdit: (step: Step) => void;
 }) {
-  const amount = incident.amount ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(incident.amount)) : '';
+  const { locale, t } = useLanguage();
+  const category = categoryMessages[incident.category as keyof typeof categoryMessages];
+  const amount = incident.amount ? new Intl.NumberFormat(locale, { style: 'currency', currency: 'VND' }).format(Number(incident.amount)) : '';
   const metadata = [
-    ['Loại vấn đề', categoryLabels[incident.category as keyof typeof categoryLabels] ?? ''],
-    ['Ngày và giờ xảy ra sự việc', incidentTime(incident.occurred)],
-    ['Ứng dụng hoặc kênh xảy ra sự việc', incident.channel], ['Mã giao dịch', incident.transaction],
-    ['Số tiền', amount], ['Người nhận hoặc tài khoản liên quan', incident.recipient], ['Đường dẫn đáng ngờ', incident.link],
+    [t('categoryLabel'), category ? t(category) : ''],
+    [t('incidentDate'), incidentTime(incident.occurred, locale)],
+    [t('channel'), incident.channel], [t('transactionId'), incident.transaction],
+    [t('amount'), amount], [t('recipient'), incident.recipient], [t('suspiciousLink'), incident.link],
   ].filter(([, value]) => value.trim());
 
   return (
     <>
       <section className="review-card">
-        <div className="review-heading"><h3>Thông tin sự việc</h3>
-          <button className="text-button" type="button" disabled={busy} onClick={() => onEdit(0)}>Sửa thông tin</button>
+        <div className="review-heading"><h3>{t('stepIncident')}</h3>
+          <button className="text-button" type="button" disabled={busy} onClick={() => onEdit(0)}>{t('editIncident')}</button>
         </div>
         <dl className="review-data">
           {metadata.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
         </dl>
-        <h4>Mô tả sự việc</h4>
+        <h4>{t('description')}</h4>
         <p className="narrative">{incident.description.trim()}</p>
       </section>
       <section className="review-card">
-        <div className="review-heading"><h3>Tài liệu đính kèm</h3>
-          <button className="text-button" type="button" disabled={busy} onClick={() => onEdit(1)}>Sửa ảnh đính kèm</button>
+        <div className="review-heading"><h3>{t('stepEvidence')}</h3>
+          <button className="text-button" type="button" disabled={busy} onClick={() => onEdit(1)}>{t('editEvidence')}</button>
         </div>
         {files.length ? <ul className="review-files">{files.map((file, index) =>
-          <li key={`${file.name}:${index}`}>{file.name}</li>)}</ul> : <p className="muted">Bạn chưa đính kèm ảnh.</p>}
+          <li key={`${file.name}:${index}`}>{file.name}</li>)}</ul> : <p className="muted">{t('noImages')}</p>}
       </section>
     </>
   );
 }
 
 export function CopyCode({ value, label }: { value: string; label: string }) {
-  const [notice, setNotice] = useState('');
+  const { t } = useLanguage();
+  const [notice, setNotice] = useState<CopyKey>();
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
-      setNotice('Đã sao chép.');
+      setNotice('copied');
     } catch {
-      setNotice('Bạn có thể chọn mã và sao chép thủ công.');
+      setNotice('copyFallback');
     }
   }
   return (
@@ -272,7 +284,7 @@ export function CopyCode({ value, label }: { value: string; label: string }) {
       <code>{value}</code>
       <button className="icon-button" type="button" aria-label={label} title={label}
         onClick={() => void copy()}><Clipboard size={18} aria-hidden="true" /></button>
-      {notice && <small role="status">{notice}</small>}
+      {notice && <small role="status">{t(notice)}</small>}
     </div>
   );
 }
@@ -280,17 +292,18 @@ export function CopyCode({ value, label }: { value: string; label: string }) {
 function ReportReceipt({ receipt, heading, onTrack }: {
   receipt: Receipt; heading: React.RefObject<HTMLHeadingElement | null>; onTrack: (code: string) => void;
 }) {
+  const { t } = useLanguage();
   return (
     <section className="surface receipt">
       <CheckCircle2 className="receipt-icon" size={35} aria-hidden="true" />
-      <h2 ref={heading} tabIndex={-1}>Gửi yêu cầu thành công</h2>
-      <p className="muted">Chúng tôi đã tiếp nhận yêu cầu của bạn. Hãy lưu mã tra cứu để theo dõi trạng thái hoặc bổ sung tài liệu khi được đề nghị.</p>
+      <h2 ref={heading} tabIndex={-1}>{t('receiptHeading')}</h2>
+      <p className="muted">{t('receiptDescription')}</p>
       <div className="review-card receipt-codes">
-        <div><h3>Mã yêu cầu</h3><CopyCode value={receipt.id} label="Sao chép mã yêu cầu" /></div>
-        <div><h3>Mã tra cứu</h3><CopyCode value={receipt.lookup_code} label="Sao chép mã tra cứu" /></div>
-        <p className="muted">Vui lòng giữ kín mã tra cứu. Người có mã này có thể xem trạng thái yêu cầu của bạn.</p>
+        <div><h3>{t('reference')}</h3><CopyCode value={receipt.id} label={t('copyReference')} /></div>
+        <div><h3>{t('lookupCode')}</h3><CopyCode value={receipt.lookup_code} label={t('copyLookupCode')} /></div>
+        <p className="muted">{t('keepLookupCode')}</p>
       </div>
-      <button className="button primary" type="button" onClick={() => onTrack(receipt.lookup_code)}>Tra cứu yêu cầu này</button>
+      <button className="button primary" type="button" onClick={() => onTrack(receipt.lookup_code)}>{t('trackReceipt')}</button>
     </section>
   );
 }

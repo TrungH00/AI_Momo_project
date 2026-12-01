@@ -1,16 +1,21 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { incidentTime, sendEvidence, trackReport, validateFiles, type Tracking } from './customerApi';
+import { incidentTime, requestErrorMessage, sendEvidence, trackReport, validateFiles, type Tracking } from './customerApi';
+import { useLanguage } from './i18n';
+import type { CopyKey, Message } from './messages';
 import { UploadImages } from './UploadImages';
 
-const statusLabels = { received: 'Đã tiếp nhận', in_review: 'Đang xem xét', resolved: 'Đã xử lý' };
+const statusLabels = {
+  received: 'statusReceived', in_review: 'statusUnderReview', resolved: 'statusResolved',
+} as const satisfies Record<Tracking['status'], CopyKey>;
 
 export function ReportTracker({ initialCode }: { initialCode: string }) {
+  const { locale, t } = useLanguage();
   const [code, setCode] = useState(initialCode);
   const [tracking, setTracking] = useState<Tracking>();
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState<'lookup' | 'evidence' | null>(null);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [error, setError] = useState<Message>();
+  const [notice, setNotice] = useState<CopyKey>();
   const inFlight = useRef(false);
 
   async function lookup(event: FormEvent<HTMLFormElement>) {
@@ -19,9 +24,9 @@ export function ReportTracker({ initialCode }: { initialCode: string }) {
     const key = code.trim();
     setTracking(undefined);
     setFiles([]);
-    setNotice('');
+    setNotice(undefined);
     if (!/^[a-zA-Z0-9_-]{24,64}$/.test(key)) {
-      setError('Vui lòng nhập mã tra cứu bạn nhận được khi gửi yêu cầu.');
+      setError('invalidLookupCode');
       return;
     }
     await perform('lookup', () => trackReport(key));
@@ -32,7 +37,7 @@ export function ReportTracker({ initialCode }: { initialCode: string }) {
     if (inFlight.current || !tracking?.evidence_request_id) return;
     const validation = validateFiles(files);
     if (!files.length || validation) {
-      setError(validation || 'Vui lòng chọn ít nhất một ảnh đính kèm.');
+      setError(validation ?? 'imageRequired');
       return;
     }
     await perform('evidence', () => sendEvidence(tracking, files));
@@ -41,17 +46,17 @@ export function ReportTracker({ initialCode }: { initialCode: string }) {
   async function perform(action: 'lookup' | 'evidence', request: () => Promise<Tracking>) {
     inFlight.current = true;
     setBusy(action);
-    setError('');
-    setNotice('');
+    setError(undefined);
+    setNotice(undefined);
     try {
       const result = await request();
       setTracking(result);
       if (action === 'evidence') {
         setFiles([]);
-        setNotice('Chúng tôi đã nhận được ảnh bổ sung.');
+        setNotice('evidenceReceived');
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Chưa thể hoàn tất yêu cầu. Bạn vui lòng thử lại.');
+      setError(requestErrorMessage(failure, 'trackerFallback'));
     } finally {
       inFlight.current = false;
       setBusy(null);
@@ -60,40 +65,40 @@ export function ReportTracker({ initialCode }: { initialCode: string }) {
 
   return (
     <section className="surface tracker">
-      <h2>Tra cứu trạng thái yêu cầu</h2>
+      <h2>{t('trackerHeading')}</h2>
       <form className="tracker-form" onSubmit={(event) => void lookup(event)} noValidate>
         <div className="field">
-          <label htmlFor="lookup-code">Mã tra cứu <span className="required">Bắt buộc</span></label>
+          <label htmlFor="lookup-code">{t('lookupCode')} <span className="required">{t('required')}</span></label>
           <input id="lookup-code" autoComplete="off" autoCapitalize="none" spellCheck={false} required maxLength={64}
-            value={code} disabled={busy !== null} placeholder="Nhập hoặc dán mã tra cứu"
+            value={code} disabled={busy !== null} placeholder={t('enterLookupCode')}
             onChange={(event) => {
               setCode(event.target.value);
               setTracking(undefined);
               setFiles([]);
-              setError('');
-              setNotice('');
+              setError(undefined);
+              setNotice(undefined);
             }} />
         </div>
         <button className="button primary" type="submit" disabled={busy !== null}>
-          {busy === 'lookup' ? 'Đang tra cứu…' : 'Tra cứu'}
+          {t(busy === 'lookup' ? 'checking' : 'lookUp')}
         </button>
       </form>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {notice && <p className="form-success" role="status">{notice}</p>}
+      {error && <p className="form-error" role="alert">{t(error)}</p>}
+      {notice && <p className="form-success" role="status">{t(notice)}</p>}
       {tracking && (
-        <section className="tracking-result" aria-label="Trạng thái yêu cầu">
+        <section className="tracking-result" aria-label={t('requestStatus')}>
           <div className="status-heading">
-            <h3>Trạng thái hiện tại</h3>
-            <span className="status-chip" data-status={tracking.status}>{statusLabels[tracking.status]}</span>
+            <h3>{t('currentStatus')}</h3>
+            <span className="status-chip" data-status={tracking.status}>{t(statusLabels[tracking.status])}</span>
           </div>
-          <p className="muted">Cập nhật lần cuối <time dateTime={tracking.updated_at}>{incidentTime(tracking.updated_at)}</time></p>
+          <p className="muted">{t('lastUpdated')} <time dateTime={tracking.updated_at}>{incidentTime(tracking.updated_at, locale)}</time></p>
           {tracking.evidence_request_id && (
             <form className="additional-evidence" onSubmit={(event) => void upload(event)}>
-              <h3>Cần bổ sung tài liệu</h3>
+              <h3>{t('evidenceRequested')}</h3>
               {tracking.evidence_request && <p className="narrative">{tracking.evidence_request}</p>}
               <UploadImages files={files} onChange={setFiles} disabled={busy !== null} />
               <button className="button primary" type="submit" disabled={busy !== null}>
-                {busy === 'evidence' ? 'Đang gửi ảnh…' : 'Gửi ảnh bổ sung'}
+                {t(busy === 'evidence' ? 'sendingEvidence' : 'sendEvidence')}
               </button>
             </form>
           )}
