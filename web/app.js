@@ -5,13 +5,21 @@ import {
 } from "./views.js";
 
 const screen = document.querySelector("#screen");
+const pane = screen.querySelector(".screen-pane");
 const nav = document.querySelector("#navigation");
 const switchCurrent = document.querySelector("#switch-current");
 const switchOptions = document.querySelector("#switch-options");
 const title = document.querySelector("#screen-title");
 const topActions = document.querySelector("#screen-actions");
 const dialog = document.querySelector("#dialog");
+const hubPopover = document.querySelector("#hub-popover");
 const toast = document.querySelector("#toast");
+topActions.innerHTML = action("Tìm phản ánh", "hub-search", "search") + action("Gửi phản ánh", "send-report", "plus", "accent");
+for (const trigger of topActions.children) {
+  trigger.setAttribute("aria-controls", "hub-popover");
+  trigger.setAttribute("aria-expanded", "false");
+}
+const searchTrigger = topActions.querySelector('[data-action="hub-search"]');
 const LIMIT = 8;
 const QUICK_REPORTS = 4;
 const preferences = {
@@ -45,6 +53,8 @@ let pendingAnalysis = "";
 let linkPreviewRequest, linkPreviewOpener;
 let previewObserver;
 let reportCount;
+let hubAnchor;
+let renderedPage;
 const previewUrls = [];
 
 function route() {
@@ -92,6 +102,19 @@ function showToast(message, error = false) {
 }
 
 function expandSwitcher(expanded) {
+  if (expanded) {
+    if (switchOptions.dataset.section !== current.name) {
+      switchOptions.dataset.section = current.name;
+      switchOptions.innerHTML = Object.keys(pages).filter((name) => name !== current.name).map((name) =>
+        `<a class="switch-option" data-section="${name}" href="#${name}">${switcherContent(name)}</a>`).join("");
+    }
+    for (const option of switchOptions.children) {
+      const name = option.dataset.section;
+      const id = ["analysis", "links"].includes(name) && lastReport ? `/${lastReport}` : "";
+      option.href = `#${name}${id}`;
+    }
+    syncReportCount();
+  }
   switchCurrent.setAttribute("aria-expanded", String(expanded));
   switchOptions.inert = !expanded;
 }
@@ -99,17 +122,19 @@ function expandSwitcher(expanded) {
 function switcherContent(name) {
   const [label, graphic] = pages[name];
   const count = name === "reports" ? '<span class="switch-count" hidden></span>' : "";
-  return `<span class="switch-content">${icon(graphic)}<span>${label}</span></span>${count}`;
+  const text = name === "links" || name === "cases" ? label.split(" ").join("<br>") : label;
+  return `<span class="switch-content">${icon(graphic)}<span class="switch-label">${text}</span></span>${count}`;
 }
 
 function syncReportCount(total) {
   if (Number.isSafeInteger(total)) reportCount = total;
-  const badge = nav.querySelector(".switch-count");
-  if (!badge || reportCount === undefined) return;
-  badge.textContent = reportCount > 99 ? "99+" : reportCount;
-  badge.title = `${reportCount} phản ánh`;
-  badge.parentElement.setAttribute("aria-label", `Report Hub, ${reportCount} phản ánh`);
-  badge.hidden = false;
+  if (reportCount === undefined) return;
+  for (const badge of nav.querySelectorAll(".switch-count")) {
+    badge.textContent = reportCount > 99 ? "99+" : reportCount;
+    badge.title = `${reportCount} phản ánh`;
+    badge.parentElement.setAttribute("aria-label", `Report Hub, ${reportCount} phản ánh`);
+    badge.hidden = false;
+  }
 }
 
 function navigation() {
@@ -119,20 +144,12 @@ function navigation() {
     switchCurrent.dataset.section = current.name;
     switchCurrent.removeAttribute("aria-label");
     switchCurrent.innerHTML = switcherContent(current.name);
-    switchOptions.innerHTML = Object.keys(pages).filter((name) => current.name !== name).map((name) =>
-      `<a class="switch-option" data-section="${name}" href="#${name}">${switcherContent(name)}</a>`).join("");
-  }
-  for (const option of switchOptions.querySelectorAll("[data-section]")) {
-    const name = option.dataset.section;
-    const id = ["analysis", "links"].includes(name) && lastReport ? `/${lastReport}` : "";
-    option.href = `#${name}${id}`;
+    const [label, graphic] = pages[current.name];
+    title.innerHTML = `<span class="page-icon">${icon(graphic)}</span><h1>${label}</h1>`;
+    document.title = `${label} · FraudBridge AI`;
   }
   syncReportCount();
-  const [label, graphic] = pages[current.name];
-  title.innerHTML = `<span class="page-icon">${icon(graphic)}</span><h1>${label}</h1>`;
-  topActions.innerHTML = current.name === "reports" && !current.id
-    ? action("Tra cứu", "lookup", "search") + action("Gửi phản ánh", "send-report", "plus", "accent") : "";
-  document.title = `${label} · FraudBridge AI`;
+  topActions.hidden = current.name !== "reports" || Boolean(current.id);
 }
 
 function inboxUrl() {
@@ -164,8 +181,15 @@ async function loadHubListing(signal) {
 }
 
 function render(content) {
+  const sectionChanged = renderedPage && renderedPage !== current.name;
   clearPreviews();
-  screen.innerHTML = `<div class="screen-pane">${content}</div>`;
+  pane.innerHTML = content;
+  if (sectionChanged && !preferences.reduceMotion && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    pane.getAnimations().forEach((animation) => animation.cancel());
+    pane.animate([{ opacity: .86, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }],
+      { duration: 175, easing: "ease-out" });
+  }
+  renderedPage = current.name;
   screen.setAttribute("aria-busy", "false");
   if (current.name === "reports" && current.id) loadPreviews(current.id, navigationRequest.signal);
 }
@@ -201,21 +225,14 @@ async function renderPage(scroll = true) {
   chartRequest?.abort();
   clearTimeout(searchTimer);
   clearTimeout(activityTimer);
-  closeLinkReport();
-  clearPreviews();
+  if (scroll && hubPopover.matches(":popover-open")) hubPopover.hidePopover();
   navigationRequest = new AbortController();
   const { signal } = navigationRequest;
   current = route();
   const { name, id } = current;
   if (id && ["reports", "analysis", "links"].includes(name)) lastReport = id;
-  navigation();
   screen.setAttribute("aria-busy", "true");
-  screen.inert = true;
-  const showLoading = () => {
-    if (!signal.aborted) screen.innerHTML = '<div class="loading" aria-label="Đang tải"><div class="skeleton"></div><div class="skeleton"></div></div>';
-  };
-  const loading = setTimeout(showLoading, screen.hasChildNodes() ? 160 : 0);
-  if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
+  pane.inert = true;
   if (name !== "reports" && reportCount === undefined) {
     api("/api/inbox/reports?limit=1", { signal }).then((data) => {
       if (!signal.aborted) syncReportCount(data.total);
@@ -279,17 +296,20 @@ async function renderPage(scroll = true) {
       content = caseList(caseRows, caseFilter);
     }
     if (!signal.aborted) {
+      navigation();
+      closeLinkReport();
       render(content);
+      if (scroll && (window.scrollY || window.scrollX)) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
       if (name === "reports" && !id) watchWork();
       if (name === "analysis" && id) watchAnalysis(id, signal);
     }
   } catch (error) {
     if (signal.aborted) return;
+    navigation();
     render(`<section class="panel error-state"><strong>Chưa tải được dữ liệu</strong><p>${esc(error.message)}</p>
       ${action("Thử lại", "reload", "refresh")}<a class="button ghost" href="#reports">Về Report Hub</a></section>`);
   } finally {
-    clearTimeout(loading);
-    if (!signal.aborted) screen.inert = false;
+    if (!signal.aborted) pane.inert = false;
   }
 }
 
@@ -363,9 +383,13 @@ async function refreshChart() {
     overview = data;
     syncReportCount(Object.values(data.statuses).reduce((total, count) => total + count, 0));
     const holdingPeriod = document.activeElement?.id === "period";
-    document.querySelector("#overview").innerHTML = overviewView(data, hub.days);
-    document.querySelector("#metrics-caption").textContent = overviewCaption(data, hub.days);
-    document.querySelector("#status-tabs").innerHTML = statusTabs(data, hub.status);
+    const chart = document.querySelector("#overview");
+    if (chart) {
+      chart.innerHTML = overviewView(data, hub.days);
+      document.querySelector("#metrics-caption").textContent = overviewCaption(data, hub.days);
+    }
+    const tabs = document.querySelector("#status-tabs");
+    if (tabs) tabs.innerHTML = statusTabs(data, hub.status);
     if (holdingPeriod) document.querySelector("#period").focus({ preventScroll: true });
   } catch (error) {
     if (!signal.aborted) showToast(error.message, true);
@@ -391,9 +415,53 @@ function openDialog(label, body, kind = "") {
   dialog.querySelector("input:not([type=hidden]), textarea, select, .button")?.focus();
 }
 
-function sendReport() {
+function positionHubPopover() {
+  if (!hubAnchor) return;
+  const button = hubAnchor.getBoundingClientRect();
+  const width = document.documentElement.clientWidth;
+  const right = Math.min(width - button.right, width - Math.min(460, width - 16) - 8);
+  hubPopover.style.setProperty("--popover-top", `${Math.max(8, button.bottom + 8)}px`);
+  hubPopover.style.setProperty("--popover-right", `${Math.max(8, right)}px`);
+}
+
+function showHubPopover(label, body, kind, anchor = hubAnchor) {
+  hubAnchor = anchor;
+  hubPopover.dataset.kind = kind;
+  hubPopover.innerHTML = dialogView(label, body, "hub-popover-title");
+  positionHubPopover();
+  if (!hubPopover.matches(":popover-open")) hubPopover.showPopover({ source: anchor });
+  syncHubTriggers();
+  (hubPopover.querySelector("input:not([type=hidden]), select, textarea") || hubPopover.querySelector(".icon-button"))?.focus();
+}
+
+function syncHubTriggers() {
+  for (const trigger of topActions.children) {
+    trigger.setAttribute("aria-expanded", String(trigger === hubAnchor && hubPopover.matches(":popover-open")));
+  }
+  searchTrigger.classList.toggle("has-query", Boolean(hub.q.trim()));
+  searchTrigger.title = hub.q.trim() ? `Đang tìm ${hub.q.trim()}` : "Tìm hoặc tra cứu phản ánh";
+}
+
+function searchPopover(mode = "queue", anchor) {
+  const tracking = mode === "tracking";
+  const fields = tracking
+    ? `<label class="field">Mã tra cứu<input class="input" name="lookup_code" required minlength="24" maxlength="64"
+        autocomplete="off" value="${esc(sessionStorage.getItem("fraudbridge-lookup"))}"></label>`
+    : `<label class="field">Tìm trong hàng chờ<input class="input" id="report-search" name="query" type="search" maxlength="160"
+        placeholder="Mã phản ánh, giao dịch hoặc nội dung" autocomplete="off" value="${esc(hub.q)}"></label>`;
+  showHubPopover("Tìm phản ánh", `
+    <div class="tabs hub-search-modes" role="group" aria-label="Cách tìm phản ánh">
+      <button type="button" class="tab" data-action="search-mode" data-id="queue" aria-pressed="${!tracking}">Hàng chờ</button>
+      <button type="button" class="tab" data-action="search-mode" data-id="tracking" aria-pressed="${tracking}">Tra cứu bằng mã</button>
+    </div>
+    <form class="form" data-form="${tracking ? "lookup" : "search-queue"}">
+      ${fields}${formActions(tracking ? "Tra cứu" : "Tìm phản ánh")}
+    </form>`, "search", anchor);
+}
+
+function sendReport(anchor) {
   formKey = crypto.randomUUID();
-  openDialog("Gửi phản ánh", `<form class="form" data-form="send-report">
+  showHubPopover("Gửi phản ánh", `<form class="form" data-form="send-report">
     <label class="field">Kênh gửi<select class="select" name="source" id="intake-source">${Object.entries(sources).map(
       ([key, [label]]) => `<option value="${key}">${label}</option>`,
     ).join("")}</select></label>
@@ -411,20 +479,12 @@ function sendReport() {
     <label class="field">Ảnh bằng chứng<input class="input" name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple>
       <small>Tối đa 5 ảnh, mỗi ảnh tối đa 5 MiB</small></label>
     ${formActions("Gửi phản ánh")}
-  </form>`);
-}
-
-function lookupDialog() {
-  openDialog("Tra cứu phản ánh", `<form class="form" data-form="lookup">
-    <label class="field">Mã tra cứu<input class="input" name="lookup_code" required minlength="24" maxlength="64"
-      autocomplete="off" value="${esc(sessionStorage.getItem("fraudbridge-lookup"))}"></label>
-    ${formActions("Tra cứu")}
-  </form>`);
+  </form>`, "send", anchor);
 }
 
 function showTracking(item, sent = false) {
   sessionStorage.setItem("fraudbridge-lookup", item.lookup_code);
-  openDialog(sent ? "Đã nhận phản ánh" : "Trạng thái phản ánh", `
+  showHubPopover(sent ? "Đã nhận phản ánh" : "Trạng thái phản ánh", `
     <ol class="status-steps" aria-label="Tiến độ">${Object.values(statuses).map(([label], index) =>
       `<li class="${index + 1 === item.step ? "active" : ""}" ${index + 1 === item.step ? 'aria-current="step"' : ""}>${label}</li>`).join("")}</ol>
     <p class="lookup-code">${esc(item.lookup_code)}</p>
@@ -437,7 +497,7 @@ function showTracking(item, sent = false) {
       </form>` : `<div class="dialog-actions">
         ${action("Sao chép mã", "copy-code", "copy")}
         ${sent && item.id ? action("Mở phản ánh", "open-report", "file", "accent", item.id) : action("Xong", "close-dialog", "check", "accent")}
-        </div>`}`);
+        </div>`}`, "tracking");
 }
 
 function changeSelection(id) {
@@ -588,10 +648,24 @@ function download(blob, filename) {
 }
 
 const actions = {
-  "send-report": sendReport,
-  lookup: lookupDialog,
-  "close-dialog": () => dialog.close(),
-  "open-report": (id) => { dialog.close(); location.hash = `reports/${id}`; },
+  "send-report": (_, button) => {
+    if (hubAnchor === button && hubPopover.matches(":popover-open")) hubPopover.hidePopover();
+    else sendReport(button);
+  },
+  "hub-search": (_, button) => {
+    if (hubAnchor === button && hubPopover.matches(":popover-open")) hubPopover.hidePopover();
+    else searchPopover("queue", button);
+  },
+  "search-mode": (mode) => searchPopover(mode),
+  "close-dialog": (_, button) => {
+    if (hubPopover.contains(button)) hubPopover.hidePopover();
+    else dialog.close();
+  },
+  "open-report": (id) => {
+    if (hubPopover.matches(":popover-open")) hubPopover.hidePopover();
+    if (dialog.open) dialog.close();
+    location.hash = `reports/${id}`;
+  },
   "start-analysis": (id) => { pendingAnalysis = id; location.hash = `analysis/${id}`; },
   "view-work": () => setMode("work"),
   "view-reports": () => setMode("reports"),
@@ -606,7 +680,7 @@ const actions = {
   "view-link-report": openLinkReport,
   "close-link-report": () => closeLinkReport(true),
   "copy-code": async () => {
-    await navigator.clipboard.writeText(dialog.querySelector(".lookup-code").textContent);
+    await navigator.clipboard.writeText(hubPopover.querySelector(".lookup-code").textContent);
     showToast("Đã sao chép mã tra cứu.");
   },
   filters: (_, button) => {
@@ -768,6 +842,7 @@ document.addEventListener("change", (event) => {
 document.addEventListener("input", (event) => {
   if (event.target.id !== "report-search") return;
   hub.q = event.target.value;
+  syncHubTriggers();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(changePage, 200);
 });
@@ -787,7 +862,13 @@ const forms = {
     if (current.name === "analysis") pendingAnalysis = id;
     location.hash = `${current.name}/${id}`;
   },
-  "send-report": async (data) => {
+  "search-queue": (data) => {
+    hub.q = data.get("query");
+    syncHubTriggers();
+    changePage();
+    hubPopover.hidePopover();
+  },
+  "send-report": async (data, _, form) => {
     verifyFiles(data);
     const imported = data.get("source") !== "in_app";
     if (!imported) for (const key of ["source", "source_ref", "origin_ref"]) data.delete(key);
@@ -797,16 +878,23 @@ const forms = {
     const endpoint = imported ? "/api/inbox/reports" : "/api/customer/reports";
     const item = await api(endpoint, { method: "POST", body: data, headers: { "Idempotency-Key": formKey } });
     hub.offset = 0;
-    showTracking(item, true);
-    if (current.name === "reports") await renderPage(false);
+    if (form.isConnected && hubPopover.matches(":popover-open")) showTracking(item, true);
+    else {
+      sessionStorage.setItem("fraudbridge-lookup", item.lookup_code);
+      showToast("Đã nhận phản ánh. Mã tra cứu đã được lưu.");
+    }
+    if (current.name === "reports" && !current.id) await Promise.all([refreshList(), refreshChart()]);
   },
-  lookup: async (data) => showTracking(await api("/api/customer/reports/status", {
-    method: "POST", json: { lookup_code: data.get("lookup_code").trim() },
-  })),
-  supplement: async (data) => {
+  lookup: async (data, _, form) => {
+    const item = await api("/api/customer/reports/status", {
+      method: "POST", json: { lookup_code: data.get("lookup_code").trim() },
+    });
+    if (form.isConnected && hubPopover.matches(":popover-open")) showTracking(item);
+  },
+  supplement: async (data, _, form) => {
     verifyFiles(data);
     const item = await api("/api/customer/reports/evidence", { method: "POST", body: data });
-    showTracking(item);
+    if (form.isConnected && hubPopover.matches(":popover-open")) showTracking(item);
     showToast("Đã lưu ảnh bổ sung.");
   },
   "request-evidence": async (data, id) => {
@@ -870,7 +958,7 @@ document.addEventListener("submit", async (event) => {
   button.disabled = true;
   if (errorBox) errorBox.hidden = true;
   try {
-    await handler(new FormData(form), form.dataset.id);
+    await handler(new FormData(form), form.dataset.id, form);
   } catch (error) {
     if (errorBox) {
       errorBox.textContent = error.message;
@@ -888,6 +976,12 @@ document.querySelector(".skip-link").addEventListener("click", (event) => {
   document.querySelector("#workspace-content").focus();
 });
 switchCurrent.addEventListener("click", () => expandSwitcher(switchOptions.inert));
+switchOptions.addEventListener("click", (event) => {
+  if (event.target.closest(".switch-option") && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    expandSwitcher(false);
+    switchCurrent.focus({ preventScroll: true });
+  }
+});
 document.addEventListener("click", (event) => {
   if (!nav.contains(event.target)) expandSwitcher(false);
 });
@@ -898,6 +992,13 @@ document.addEventListener("keydown", (event) => {
   }
 });
 dialog.addEventListener("close", () => { if (!dialog.open) revokeImage(); });
+hubPopover.addEventListener("toggle", syncHubTriggers);
+window.addEventListener("resize", () => {
+  if (hubPopover.matches(":popover-open")) positionHubPopover();
+});
+window.addEventListener("scroll", () => {
+  if (hubPopover.matches(":popover-open")) positionHubPopover();
+}, { passive: true });
 screen.addEventListener("toggle", (event) => {
   if (event.target.id === "metrics-panel") hub.metricsOpen = event.target.open;
 }, true);

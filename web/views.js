@@ -199,8 +199,7 @@ function reportTable(items) {
 }
 
 function reportCards(items) {
-  return `<div class="report-cards">${items.map((report, index) => `<a href="#reports/${esc(report.id)}" class="report-card"
-    style="animation-delay:${index * 29}ms">
+    return `<div class="report-cards">${items.map((report) => `<a href="#reports/${esc(report.id)}" class="report-card">
     <div class="card-row"><span class="micro muted">${esc(ref(report))}</span>${badge(report.priority, priorities)}</div>
     <strong class="card-title">${esc(subject(report))}</strong>
     <p class="micro muted">${esc(sourceLabel(report.source))} · ${esc(date(report.created_at))}
@@ -276,8 +275,6 @@ export function hubView(overview, listing, state) {
       <div class="panel-head queue-head">
         <h2>${icon("inbox")}Hàng chờ phản ánh</h2>
         <div class="tool-group queue-controls" role="group" aria-label="Công cụ hàng chờ">
-          <label class="search">${icon("search")}<input id="report-search" type="search" maxlength="160" value="${esc(state.q)}"
-            placeholder="Tìm phản ánh" aria-label="Tìm phản ánh"></label>
           ${iconAction("Bộ lọc", "filters", "filter", `aria-controls="filters" aria-expanded="${state.filters}"`)}
           ${iconAction("Cập nhật", "refresh", "refresh")}
           <div class="view-toggle" role="group" aria-label="Kiểu xem" ${byWork ? "hidden" : ""}>
@@ -700,8 +697,8 @@ export function caseDetail(item, comparison) {
     </div>`;
 }
 
-export function dialogView(title, body) {
-  return `<div class="panel-head"><h2 id="dialog-title">${esc(title)}</h2>${iconAction("Đóng", "close-dialog", "cross")}</div>
+export function dialogView(title, body, titleId = "dialog-title") {
+  return `<div class="panel-head"><h2 id="${titleId}">${esc(title)}</h2>${iconAction("Đóng", "close-dialog", "cross")}</div>
     <div class="panel-body">${body}</div>`;
 }
 
