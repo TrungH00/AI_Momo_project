@@ -33,10 +33,11 @@ class Gemini:
             from google import genai
             from google.genai import types
 
-            models = genai.Client(
+            self.client = genai.Client(
                 api_key=settings.gemini_api_key,
                 http_options=types.HttpOptions(timeout=8_000),
-            ).models
+            )
+            models = self.client.models
             image_part = types.Part.from_bytes
         self.models = models
         self.image_part = image_part
