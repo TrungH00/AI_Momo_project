@@ -317,7 +317,7 @@ function reportContext(report, extra, inline = false) {
   return `<div class="panel context-bar">
     <div><div class="context-meta">${code}${badge(report.status)}
       <span class="source">${esc(sourceLabel(report.source))} · ${esc(date(report.created_at))}</span></div>
-      <h2>${esc(subject(report))}</h2></div><div class="panel-actions">${extra}</div>
+      <h2 title="${esc(subject(report))}">${esc(subject(report))}</h2></div><div class="panel-actions">${extra}</div>
     </div>`;
 }
 
@@ -343,10 +343,12 @@ function otherReportsView(items) {
 }
 
 export function sourceView(report, otherReports) {
-  return `${link("Hàng chờ phản ánh", "#reports", "left", "small ghost back")}
+  return `<div class="report-detail">
+    ${link("Hàng chờ phản ánh", "#reports", "left", "small ghost back")}
     ${reportContext(report, action("Phân tích", "start-analysis", "spark", "accent", report.id))}
     ${otherReportsView(otherReports)}
-    ${sourceContent(report)}`;
+    ${sourceContent(report, true)}
+  </div>`;
 }
 
 export function settingsView(preferences) {
@@ -367,18 +369,19 @@ export function linkReportView(report) {
     ${sourceContent(report)}`;
 }
 
-function sourceContent(report) {
+function sourceContent(report, bounded = false) {
   const originalAmount = report.submitted_amount_known ? report.submitted_amount_vnd : report.amount_vnd;
+  const region = (label) => bounded ? ` tabindex="0" role="region" aria-label="${label}"` : "";
   return `<div class="source-grid">
       <section class="panel">
         ${panelHead("Nội dung khách gửi", "file")}
-        <div class="panel-body"><div class="report-text">${esc(report.description)}</div>
+        <div class="panel-body"${region("Nội dung khách gửi")}><div class="report-text">${esc(report.description)}</div>
           <h3 class="subheading">Ảnh đính kèm</h3>${attachmentsView(report)}
         </div>
       </section>
       <section class="panel">
         ${panelHead("Thông tin tiếp nhận", "inbox")}
-        <div class="panel-body">
+        <div class="panel-body"${region("Thông tin tiếp nhận")}>
           <dl class="source-fields">
             <div><dt>Kênh gửi</dt><dd>${esc(sourceLabel(report.source))}</dd></div>
             <div><dt>Thời điểm</dt><dd><time datetime="${esc(report.created_at)}">${esc(receivedTime.format(new Date(report.created_at)))}</time></dd></div>
