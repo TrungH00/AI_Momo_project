@@ -57,7 +57,7 @@ let formKey = "";
 let pendingAnalysis = "";
 let linkPreviewRequest, linkPreviewOpener;
 let previewObserver;
-let reportCount;
+let openReportCount;
 let hubAnchor;
 let renderedPage;
 const previewUrls = [];
@@ -139,14 +139,15 @@ function switcherContent(name) {
   return `<span class="switch-content">${icon(graphic)}<span class="switch-label">${text}</span></span>${count}`;
 }
 
-function syncReportCount(total) {
-  if (Number.isSafeInteger(total)) reportCount = total;
-  if (reportCount === undefined) return;
+function syncReportCount(statusCounts) {
+  if (statusCounts) openReportCount = (statusCounts.received ?? 0) + (statusCounts.in_review ?? 0);
+  const count = openReportCount ?? 0;
+  const label = count ? `${count} phản ánh chưa xử lý xong` : "";
   for (const badge of nav.querySelectorAll(".switch-count")) {
-    badge.textContent = reportCount > 99 ? "99+" : reportCount;
-    badge.title = `${reportCount} phản ánh`;
-    badge.parentElement.setAttribute("aria-label", `Report Hub, ${reportCount} phản ánh`);
-    badge.hidden = false;
+    badge.textContent = count > 99 ? "99+" : count;
+    badge.title = label;
+    badge.parentElement.setAttribute("aria-label", label ? `Report Hub, ${label}` : "Report Hub");
+    badge.hidden = !count;
   }
 }
 
@@ -248,9 +249,9 @@ async function renderPage(scroll = true) {
   if (id && id !== "batch" && ["reports", "analysis", "links"].includes(name)) lastReport = id;
   screen.setAttribute("aria-busy", "true");
   pane.inert = true;
-  if (name !== "reports" && reportCount === undefined) {
-    api("/api/inbox/reports?limit=1", { signal }).then((data) => {
-      if (!signal.aborted) syncReportCount(data.total);
+  if ((name !== "reports" || id) && openReportCount === undefined) {
+    api("/api/workspace/overview", { signal }).then((data) => {
+      if (!signal.aborted) syncReportCount(data.statuses);
     }).catch(() => {});
   }
   try {
@@ -260,7 +261,6 @@ async function renderPage(scroll = true) {
         api(`/api/inbox/reports?limit=${QUICK_REPORTS + 1}`, { signal }).catch(() => null)]);
       if (signal.aborted) return;
       report = item;
-      syncReportCount(queue?.total);
       const others = queue?.items.filter((item) => item.id !== report.id).slice(0, QUICK_REPORTS) || [];
       content = sourceView(report, others);
     } else if (name === "reports") {
@@ -268,7 +268,7 @@ async function renderPage(scroll = true) {
       const data = await Promise.all([stats, loadHubListing(signal)]);
       if (signal.aborted) return;
       [overview, listing] = data;
-      syncReportCount(overview ? Object.values(overview.statuses).reduce((total, count) => total + count, 0) : undefined);
+      syncReportCount(overview?.statuses);
       content = hubView(overview, listing, hub);
     } else if (name === "settings") {
       content = settingsView(preferences);
@@ -506,7 +506,7 @@ async function refreshChart() {
     const data = await api(`/api/workspace/overview?days=${hub.days}`, { signal });
     if (signal.aborted) return;
     overview = data;
-    syncReportCount(Object.values(data.statuses).reduce((total, count) => total + count, 0));
+    syncReportCount(data.statuses);
     const holdingPeriod = document.activeElement?.id === "period";
     const chart = document.querySelector("#overview");
     if (chart) {
@@ -791,6 +791,7 @@ async function saveResolution(url, data, message) {
   });
   dialog.close();
   showToast(message);
+  openReportCount = undefined;
   await renderPage(false);
 }
 
