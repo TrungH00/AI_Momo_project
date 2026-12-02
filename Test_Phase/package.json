@@ -1,0 +1,21 @@
+{
+    "name":  "fraudbridge-ai",
+    "version":  "0.0.0",
+    "private":  true,
+    "type":  "module",
+    "scripts":  {
+                    "build:customer":  "tsc -p customer-portal/tsconfig.json --noEmit \u0026\u0026 vite build --config customer-portal/vite.config.mjs"
+                },
+    "dependencies":  {
+                         "lucide-react":  "^0.511.0",
+                         "react":  "^19.2.0",
+                         "react-dom":  "^19.2.0"
+                     },
+    "devDependencies":  {
+                            "@types/react":  "^19.2.0",
+                            "@types/react-dom":  "^19.2.0",
+                            "@vitejs/plugin-react":  "^5.1.1",
+                            "typescript":  "~5.9.3",
+                            "vite":  "^7.2.0"
+                        }
+}
