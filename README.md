@@ -4,7 +4,7 @@
 
 Nhóm mình xây FraudBridge để gom phản ánh nghi gian lận từ nhiều kênh vào một hàng chờ. Khách gửi lời kể và có thể đính kèm thông tin giao dịch, ảnh bằng chứng. Mã tra cứu giúp khách biết phản ánh đang ở bước nào và gửi thêm ảnh khi MoMo yêu cầu.
 
-**Report Hub** có hai cách xem. **Theo vụ việc** gom bản gửi lại cùng nguồn và gợi ý cụm có cùng bằng chứng. Nhân viên xem nguồn, tách phản ánh hoặc duyệt gom vào hồ sơ. Trong **Từng phản ánh → Dạng bảng**, có thể chọn tối đa 20 phản ánh rồi bấm **AI Analytics**. Màn hình phân tích hiển thị trạng thái từng mục và các liên kết đã ghi nhận giữa những mục đã chọn.
+**Report Hub** mở **Theo vụ việc → Cần rà trước**. Hệ thống đưa mục ưu tiên 01–02, cụm có bằng chứng, bản gửi lại và mục cần xác minh lên hàng chờ rà soát. Nhân viên lọc theo từng nhóm hoặc mở **Tất cả mục** để xem các phản ánh còn lại. Trong **Từng phản ánh → Dạng bảng**, có thể chọn tối đa 20 phản ánh rồi bấm **AI Analytics** để xem kết quả đối chiếu riêng cho lượt đó.
 
 FraudBridge lưu phản ánh và cấp mã tra cứu trước khi đọc lời kể và ảnh ở nền. **Phân tích** hiển thị trạng thái hoặc kết quả trích số điện thoại, số tài khoản và đường dẫn. Định danh đọc từ ảnh chờ nhân viên mở ảnh gốc và xác nhận.
 

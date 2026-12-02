@@ -145,7 +145,18 @@ class WorkItem(BaseModel):
     report_count: int
     indicator: QueueIndicator | None
     needs_review: bool
+    possible_duplicate: bool
     members: list[QueueMember]
+
+
+class WorkQueueSummary(BaseModel):
+    reports: int
+    items: int
+    focus: int
+    priority: int
+    linked: int
+    duplicates: int
+    pending: int
 
 
 class WorkQueuePage(BaseModel):
@@ -154,6 +165,7 @@ class WorkQueuePage(BaseModel):
     limit: int
     offset: int
     pending_analysis: bool
+    summary: WorkQueueSummary
 
 
 class ReportPage(BaseModel):

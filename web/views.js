@@ -295,23 +295,49 @@ function workTitle(item) {
   return item.kind === "duplicate" ? "Các bản gửi lại" : item.members[0].report.title;
 }
 
-export function workList(data) {
-  if (!data.items.length) return empty("Hàng chờ trống", "Phản ánh chưa vào hồ sơ sẽ hiện ở đây.");
+export function workList(data, scope) {
+  const summary = data.summary;
+  const filter = (key, label, count, graphic) => `<button type="button" class="triage-filter"
+    data-action="work-scope" data-id="${key}" aria-pressed="${scope === key}">
+    ${icon(graphic)}<span>${label}</span><strong class="numbers">${numbers.format(count)}</strong></button>`;
+  const top = `<div class="triage-overview">
+    <div class="triage-heading"><h3>Rà soát tự động</h3>
+      <p>${numbers.format(summary.reports)} phản ánh · ${numbers.format(summary.items)} mục chưa vào hồ sơ</p></div>
+    <div class="triage-filters" role="group" aria-label="Lọc mục rà soát">
+      ${filter("focus", "Cần rà trước", summary.focus, "inbox")}
+      ${filter("priority", "Ưu tiên 01–02", summary.priority, "clock")}
+      ${filter("linked", "Cụm có bằng chứng", summary.linked, "links")}
+      ${filter("duplicates", "Trùng hoặc gửi lại", summary.duplicates, "copy")}
+      ${filter("all", "Tất cả mục", summary.items, "list")}
+    </div>
+    ${summary.pending ? `<p class="triage-pending muted">${icon("spark")} ${numbers.format(summary.pending)} phản ánh đang chờ hoặc đang được AI đọc</p>` : ""}
+  </div>`;
+  if (!data.items.length) {
+    const message = !summary.items ? empty("Chưa có phản ánh trong hàng chờ", "Phản ánh mới sẽ hiện sau khi tiếp nhận.") :
+      empty("Chưa có mục trong bộ lọc này", "Mở Tất cả mục để xem những phản ánh còn lại.");
+    return top + message;
+  }
   const rows = data.items.map((item) => {
     const single = item.kind === "single";
     const main = item.members[0].report;
     const base = [ref(main), sourceLabel(main.source)].join(" · ");
-    const meta = single ? base : `${item.report_count} phản ánh · ${item.indicator?.value || base}`;
+    const copyCount = item.report_count - item.members.length;
+    const meta = single ? base : [
+      `${item.members.length} phản ánh gốc`,
+      copyCount ? `${copyCount} bản gửi lại` : "",
+      item.indicator?.value || base,
+    ].filter(Boolean).join(" · ");
     const open = single ? `a href="#reports/${esc(main.id)}"` : `button type="button" data-action="open-work" data-id="${esc(item.id)}"`;
     return `<${open} class="work-item">
       <span class="entity-icon ${item.indicator?.kind || "report"}">${icon(item.indicator?.kind || (single ? "file" : "copy"))}</span>
       <span class="work-summary"><strong>${esc(workTitle(item))}</strong><small>${esc(meta)}</small></span>
       <span class="work-priority"><time datetime="${esc(item.created_at)}">${esc(date(item.created_at))}</time>${badge(item.priority, priorities)}</span>
-      <span class="work-action">${item.needs_review ? '<span class="badge violet">Cần xác minh</span>' : ""}
+      <span class="work-action">${item.needs_review ? '<span class="badge violet">Cần xác minh</span>' :
+        single && item.possible_duplicate ? '<span class="badge neutral">Có thể trùng</span>' : ""}
         <span class="button small">${single ? "Mở" : "Mở cụm"}</span></span>
     </${single ? "a" : "button"}>`;
   }).join("");
-  return `<div class="work-list">${rows}</div>${pagination(data, "mục rà soát")}`;
+  return `${top}<div class="work-list">${rows}</div>${pagination(data, "mục rà soát")}`;
 }
 
 export function workGroup(item) {
@@ -376,7 +402,7 @@ export function hubView(overview, listing, state) {
         ${action("Bỏ chọn", "clear-selection", "", "small ghost")}
         <button type="button" class="button small accent" data-action="analyze-selected" disabled>${icon("spark")} AI Analytics</button>
       </div>
-      <div id="report-list" aria-busy="false">${byWork ? workList(listing) : reportList(listing, state.view, state.selected)}</div>
+      <div id="report-list" aria-busy="false">${byWork ? workList(listing, state.scope) : reportList(listing, state.view, state.selected)}</div>
     </section>
     ${overview ? `<details class="panel metrics-panel" id="metrics-panel" ${state.metricsOpen ? "open" : ""}>
       <summary><span class="metrics-label">${icon("chart")}Thống kê tiếp nhận</span>

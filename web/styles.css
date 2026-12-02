@@ -226,6 +226,21 @@ svg.icon { width: 19px; height: 19px; flex: none; vertical-align: middle; }
 .queue-modes { gap: 5px; padding: 0 15px 10px; }
 .queue-modes .tab { gap: 6px; min-height: 34px; }
 .queue-modes .tab .icon { width: 16px; height: 16px; }
+.triage-overview { padding: 13px 15px 14px; border-top: 1px solid var(--line); background: #f7f9f5; }
+.triage-heading { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; }
+.triage-heading h3 { font-size: .94rem; }
+.triage-heading p, .triage-pending { color: var(--muted); font-size: .79rem; }
+.triage-filters { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.triage-filter {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 9px;
+  background: var(--paper); border: 1px solid #dce4d7; border-radius: 8px; font-size: .8rem; text-align: left;
+}
+.triage-filter[aria-pressed="true"] { border-color: #94b97a; background: #e8f3e0; color: #25421b; }
+.triage-filter:hover { border-color: #94b97a; }
+.triage-filter .icon, .triage-pending .icon { width: 15px; height: 15px; color: #55743e; }
+.triage-filter strong { border-radius: 6px; padding: 1px 5px; background: #edf1ea; }
+.triage-filter[aria-pressed="true"] strong { background: #d8e9cb; }
+.triage-pending { display: flex; align-items: center; gap: 5px; margin-top: 9px; }
 .work-list { border-top: 1px solid var(--line); }
 .work-item {
   display: grid; grid-template-columns: 35px minmax(0, 1fr) auto auto; align-items: center; gap: 12px;

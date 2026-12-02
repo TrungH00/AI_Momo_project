@@ -13,7 +13,7 @@ from backend.routers.customer import AmountVnd, ReportText, RequestKey, Transact
 from backend.schemas.core import (
     AnalysisBatchInput, CloseCase, EntitiesInput, Identifier, Priority, Reference, ReportStatus, RequestEvidence, Source,
     TriageInput,
-    SplitWorkItem, WorkCaseInput,
+    SplitWorkItem, WorkCaseInput, WorkQueueScope,
 )
 from backend.schemas.responses import (
     AnalysisJob, BatchAnalysisResult, CaseDetail, EntityList, EntityView, RelationshipGraph, ReportDetail, ReportPage,
@@ -30,13 +30,15 @@ router = APIRouter(prefix="/api/inbox", tags=["Report Hub"])
 @router.get("/work-queue", response_model=WorkQueuePage)
 def work_items(
     request: Request, actor: Staff, source: Source | None = None, priority: Priority | None = None,
+    scope: WorkQueueScope = "all",
     duplicates_only: bool = False, review_only: bool = False, q: Annotated[str | None, Query(max_length=160)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 8, offset: Annotated[int, Query(ge=0, le=10**9)] = 0,
 ):
     state = request.app.state
     with state.database.session(snapshot=True) as connection:
         return work_queue.work_page(connection, state.settings.high_amount_vnd, source=source, priority=priority,
-                                    q=q, duplicates_only=duplicates_only, review_only=review_only, limit=limit, offset=offset)
+                                    q=q, duplicates_only=duplicates_only, review_only=review_only, scope=scope,
+                                    limit=limit, offset=offset)
 
 
 @router.post("/work-queue/case", response_model=CaseDetail, status_code=201)

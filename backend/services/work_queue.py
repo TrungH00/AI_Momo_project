@@ -6,6 +6,7 @@ from collections import defaultdict
 from fastapi import HTTPException
 
 from backend.core.database import audit
+from backend.schemas.core import WorkQueueScope
 from backend.services.case import create_case
 from backend.services.inbox import RISK_QUERY
 
@@ -99,6 +100,7 @@ def active_work(connection: sqlite3.Connection, high_amount: int) -> list[dict]:
             "priority": min(row["priority"] for row in records),
             "created_at": min(row["created_at"] for row in records), "report_count": len(records),
             "needs_review": kind != "linked" and any(member in similar for member in members), "indicator": indicator,
+            "possible_duplicate": any(row["possible_duplicate"] for row in records),
             "members": [
                 {"report": short_report(groups[member][0]), "copies": [short_report(copy) for copy in groups[member][1:]],
                  "evidence": evidence.get((anchor, member))}
@@ -126,7 +128,7 @@ def active_work(connection: sqlite3.Connection, high_amount: int) -> list[dict]:
 
 
 def work_page(connection: sqlite3.Connection, high_amount: int, *, source=None, priority=None, q=None,
-              duplicates_only=False, review_only=False, limit=8, offset=0) -> dict:
+              duplicates_only=False, review_only=False, scope: WorkQueueScope = "all", limit=8, offset=0) -> dict:
     query = q.casefold() if q else ""
 
     def matches(item):
@@ -135,7 +137,7 @@ def work_page(connection: sqlite3.Connection, high_amount: int, *, source=None, 
             return False
         if source and not any(row["source"] == source for row in records):
             return False
-        if duplicates_only and not any(row["possible_duplicate"] for row in records):
+        if duplicates_only and not item["possible_duplicate"]:
             return False
         if review_only and not item["needs_review"]:
             return False
@@ -144,13 +146,34 @@ def work_page(connection: sqlite3.Connection, high_amount: int, *, source=None, 
             for row in records for key in ("description", "source_ref", "transaction_ref", "id")
         )
 
-    items = [item for item in active_work(connection, high_amount) if matches(item)]
-    pending = connection.execute(
-        """SELECT 1 FROM analysis_jobs j JOIN reports r ON r.id = j.report_id
-           WHERE j.state IN ('queued', 'running') AND r.status <> 'resolved' AND r.case_id IS NULL LIMIT 1"""
-    ).fetchone()
+    summary = dict.fromkeys(("reports", "items", "focus", "priority", "linked", "duplicates"), 0)
+    items = []
+    for item in active_work(connection, high_amount):
+        if not matches(item):
+            continue
+        groups = {
+            "all": True,
+            "priority": item["priority"] != "03",
+            "linked": item["kind"] == "linked",
+            "duplicates": item["possible_duplicate"],
+        }
+        groups["focus"] = groups["priority"] or groups["linked"] or groups["duplicates"] or item["needs_review"]
+        summary["items"] += 1
+        summary["reports"] += item["report_count"]
+        for key in ("focus", "priority", "linked", "duplicates"):
+            summary[key] += groups[key]
+        if groups[scope]:
+            items.append(item)
+
+    if scope == "focus":
+        items.sort(key=lambda item: (item["priority"], item["kind"] != "linked", not item["possible_duplicate"],
+                                     item["created_at"], item["id"]))
+    summary["pending"] = connection.execute(
+        """SELECT count(*) FROM analysis_jobs j JOIN reports r ON r.id = j.report_id
+           WHERE j.state IN ('queued', 'running') AND r.status <> 'resolved' AND r.case_id IS NULL"""
+    ).fetchone()[0]
     return {"items": items[offset:offset + limit], "total": len(items), "limit": limit, "offset": offset,
-            "pending_analysis": pending is not None}
+            "pending_analysis": summary["pending"] > 0, "summary": summary}
 
 
 def get_item(connection: sqlite3.Connection, high_amount: int, work_id: str) -> dict:

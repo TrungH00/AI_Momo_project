@@ -32,7 +32,7 @@ const preferences = {
 };
 document.documentElement.classList.toggle("reduce-motion", preferences.reduceMotion);
 const hub = {
-  q: "", days: 14, mode: "reports", view: preferences.queueView, offset: 0, status: "", source: "", priority: "",
+  q: "", days: 14, mode: "work", scope: "focus", view: preferences.queueView, offset: 0, status: "", source: "", priority: "",
   duplicates: false, review: false, filters: false, metricsOpen: false, selected: new Set(),
 };
 const messages = {
@@ -46,7 +46,7 @@ const messages = {
 
 let current = { name: "reports", id: "" };
 let navigationRequest, listRequest, chartRequest, intakeTimer;
-let lastIntake, newIntakeReport;
+let lastIntake, newIntakeReport, intakeRefreshPending;
 let overview, listing, report, graph, caseRows, selectedCase, caseComparison;
 let lastReport = "";
 let caseFilter = "";
@@ -171,6 +171,7 @@ function inboxUrl() {
     if (hub[key]) params.set(key, hub[key]);
   }
   if (hub.mode === "reports" && hub.status) params.set("status", hub.status);
+  if (hub.mode === "work") params.set("scope", hub.scope);
   if (hub.mode === "work" && hub.review) params.set("review_only", "true");
   if (hub.duplicates) params.set("duplicates_only", "true");
   if (hub.q.trim()) {
@@ -342,11 +343,13 @@ async function renderPage(scroll = true) {
 
 function watchWork() {
   clearTimeout(activityTimer);
-  if (hub.mode !== "work" || !listing.pending_analysis) return;
+  if (!intakeRefreshPending && (hub.mode !== "work" || !listing.pending_analysis)) return;
   activityTimer = setTimeout(() => {
-    if (dialog.open || document.querySelector("#report-list")?.contains(document.activeElement)) watchWork();
+    const interaction = dialog.open || hubPopover.matches(":popover-open")
+      || document.activeElement?.closest("#report-list .work-item, #report-list [data-report-id], #report-list .pager");
+    if (document.hidden || interaction) watchWork();
     else refreshList(true);
-  }, 1800);
+  }, 2200);
 }
 
 function showNewIntake() {
@@ -363,7 +366,9 @@ async function watchIntake(signal) {
       if (signal.aborted) return;
       if (lastIntake !== undefined && incoming.event_id > lastIntake) {
         newIntakeReport = incoming.report_id;
+        intakeRefreshPending = true;
         showNewIntake();
+        watchWork();
         await refreshChart();
       }
       lastIntake = incoming.event_id;
@@ -478,7 +483,10 @@ async function refreshList(quiet = false) {
       return;
     }
     listing = data;
-    target.innerHTML = hub.mode === "work" ? workList(listing) : reportList(listing, hub.view, hub.selected);
+    intakeRefreshPending = false;
+    const focusedScope = document.activeElement?.closest(".triage-filter")?.dataset.id;
+    target.innerHTML = hub.mode === "work" ? workList(listing, hub.scope) : reportList(listing, hub.view, hub.selected);
+    if (focusedScope) target.querySelector(`.triage-filter[data-id="${focusedScope}"]`)?.focus({ preventScroll: true });
     syncBatchSelection();
   } catch (error) {
     if (!signal.aborted && !quiet) showToast(error.message, true);
@@ -834,6 +842,11 @@ const actions = {
   },
   "view-work": () => setMode("work"),
   "view-reports": () => setMode("reports"),
+  "work-scope": (scope) => {
+    hub.scope = scope;
+    hub.offset = 0;
+    return refreshList();
+  },
   "open-work": openWorkItem,
   "split-work": async (value) => {
     const [work_id, report_id] = value.split("/");
@@ -1012,6 +1025,7 @@ document.addEventListener("change", (event) => {
 document.addEventListener("input", (event) => {
   if (event.target.id !== "report-search") return;
   hub.q = event.target.value;
+  if (hub.q.trim() && hub.mode === "work") hub.scope = "all";
   syncHubTriggers();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(changePage, 200);
@@ -1034,6 +1048,7 @@ const forms = {
   },
   "search-queue": (data) => {
     hub.q = data.get("query");
+    if (hub.q.trim() && hub.mode === "work") hub.scope = "all";
     syncHubTriggers();
     changePage();
     hubPopover.hidePopover();
