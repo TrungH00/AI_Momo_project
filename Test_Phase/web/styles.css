@@ -376,7 +376,8 @@ a.batch-entry:hover { background: #f3f6f0; }
 .queue-table .queue-state { width: 5.2rem; }
 .queue-table td { height: 46px; padding: 5px 10px; }
 .queue-table :is(td, th).selection-cell { text-align: center; padding-inline: 4px; }
-.queue-table .subject, :is(.report-card, .case-card) .card-title {
+.queue-table .subject { display: block; max-inline-size: 55ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:is(.report-card, .case-card) .card-title {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.35;
 }
 .queue-order-cell { text-align: center; }
@@ -502,6 +503,7 @@ a.batch-entry:hover { background: #f3f6f0; }
 .analysis-results { display: grid; gap: 12px; }
 .analysis-results .subheading { margin-bottom: 8px; }
 .analysis-finding { display: grid; gap: 6px; }
+.analysis-source { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
 .analysis-finding h3 { font-size: .9rem; }
 .analysis-finding ul { margin: 0; padding-inline-start: 18px; color: var(--muted); font-size: .87rem; line-height: 1.5; }
 .analysis-progress { position: relative; height: 5px; overflow: hidden; border-radius: 999px; background: #eceef1; }

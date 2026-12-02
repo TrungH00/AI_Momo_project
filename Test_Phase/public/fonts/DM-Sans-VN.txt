@@ -1,5 +1,0 @@
-Bản Việt hoá: DM Sans VN
-Font gốc: DM Sans · Colophon Foundry, Jonny Pinhorn
-
-Vietnamese Font Editor (https://vietfont.vn) đã thêm các chữ cái tiếng Việt (134 chữ có dấu, đ/Đ và ký hiệu ₫ nếu font chưa có) vào font gốc, dựng từ chính nét chữ của font. Tên họ được đổi thành "DM Sans VN" để phân biệt với bản gốc.
-Bản Việt hoá được phân phối theo đúng giấy phép của font gốc (đi kèm trong thư mục này). Không bán riêng file font này.

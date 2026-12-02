@@ -4,8 +4,7 @@
     "private":  true,
     "type":  "module",
     "scripts":  {
-                    "build:customer":  "tsc -p customer-portal/tsconfig.json --noEmit \u0026\u0026 vite build --config customer-portal/vite.config.mjs",
-                    "build:operator":  "tsc --noEmit && vite build"
+                    "build:customer":  "tsc -p customer-portal/tsconfig.json --noEmit \u0026\u0026 vite build --config customer-portal/vite.config.mjs"
                 },
     "dependencies":  {
                          "lucide-react":  "^0.511.0",

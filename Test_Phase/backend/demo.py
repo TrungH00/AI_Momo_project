@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 WORKSPACE_ASSETS = ROOT / "assets"
 CUSTOMER_WEB = ROOT / "customer-portal" / "dist"
-LINH_OPERATOR_WEB = ROOT / "operator-dist"
 WORKSPACE_ENTRY_POINTS = frozenset({"/", "/index.html", "/app.js", "/views.js", "/styles.css"})
 VIETNAM = timezone(timedelta(hours=7))
 DEMO_ACTOR = "momo_demo"
@@ -94,13 +93,6 @@ def create_demo():
         @app.get("/customer/", include_in_schema=False)
         def customer_not_built():
             raise HTTPException(503, "Chạy npm ci và npm run build:customer rồi khởi động lại web.")
-
-    if (LINH_OPERATOR_WEB / "index.html").is_file():
-        app.mount("/operator", StaticFiles(directory=LINH_OPERATOR_WEB, html=True), name="linh-operator")
-    else:
-        @app.get("/operator/", include_in_schema=False)
-        def operator_not_built():
-            raise HTTPException(503, "Chạy npm.cmd run build:operator rồi khởi động lại web.")
 
     app.mount("/workspace-assets", StaticFiles(directory=WORKSPACE_ASSETS), name="workspace-assets")
     app.mount("/", StaticFiles(directory=WEB, html=True), name="workspace")

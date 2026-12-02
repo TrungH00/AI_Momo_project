@@ -682,8 +682,10 @@ function analysisFindings(report) {
   return `${status}
           ${analysis?.tactic ? `<div class="analysis-finding">
             <h3>Dấu hiệu trong phản ánh · ${esc(analysis.tactic.label)}</h3>
-            <blockquote class="evidence-quote">${esc(analysis.tactic.quote)}</blockquote>
-            ${analysis.tactic.attachment_id ? action("Mở ảnh nguồn", "open-image", "paperclip", "small", analysis.tactic.attachment_id) : ""}
+            ${analysis.tactic.attachment_id ? `<div class="analysis-source">
+              <span class="micro muted">Nguồn bằng chứng</span>
+              ${action("Xem ảnh gốc", "open-image", "paperclip", "small", analysis.tactic.attachment_id)}
+            </div>` : `<blockquote class="evidence-quote">${esc(analysis.tactic.quote)}</blockquote>`}
           </div>` : analysis ? `<div class="analysis-finding">
             <h3>${suggested ? `Thủ đoạn nghi vấn · ${esc(suggested)}` : "Chưa xác định được thủ đoạn"}</h3>
             ${summary ? `<p class="section-note">${esc(summary)}</p>` : ""}

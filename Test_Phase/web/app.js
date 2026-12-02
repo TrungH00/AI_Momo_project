@@ -2,7 +2,7 @@ import {
   action, analysisHistory, analysisView, batchProgress, batchResults, batchView, caseAnswerView, caseDetail, caseList, caseRef, connectionDetails, dialogView, esc,
   formActions, graphPlot, hubView, intakeAnalyticsView, linkReportView, linksView, overviewCaption, overviewView, pages, ref, reportList,
   reportPicker, sourceView, sources, statusTabs, statuses, subject, workGroup, workList,
-} from "./views.js?v=18";
+} from "./views.js?v=20";
 
 const screen = document.querySelector("#screen");
 const pane = screen.querySelector(".screen-pane");
