@@ -99,6 +99,32 @@ def lookup(connection: sqlite3.Connection, code: str) -> sqlite3.Row:
     return row
 
 
+def tracking_result(connection: sqlite3.Connection, code: str) -> dict:
+    row = lookup(connection, code)
+    started = connection.execute(
+        """SELECT min(a.created_at) FROM audit_logs a
+           WHERE (a.report_id = :report AND a.action IN ('report_triaged', 'evidence_requested'))
+              OR (a.case_id = :case AND a.action = 'reports_grouped' AND EXISTS (
+                  SELECT 1 FROM json_each(a.details, '$.report_ids') j WHERE j.value = :report
+              ))""",
+        {"report": row["id"], "case": row["case_id"]},
+    ).fetchone()[0]
+    response = None
+    if row["status"] == "resolved" and row["case_id"]:
+        published = connection.execute(
+            """SELECT json_extract(details, '$.customer_response') AS message, created_at
+               FROM audit_logs WHERE case_id = ? AND action = 'case_closed'
+               ORDER BY id DESC LIMIT 1""",
+            (row["case_id"],),
+        ).fetchone()
+        if published and published["message"]:
+            response = {"message": published["message"], "updated_at": published["created_at"]}
+    return {
+        **customer_view(row), "id": row["id"], "received_at": row["created_at"],
+        "evaluation_started_at": started, "response": response,
+    }
+
+
 def supplement(db: Database, storage: Storage, code: str, request_id: str, images: list[ImageUpload]) -> dict:
     def additions(row: sqlite3.Row) -> list[ImageUpload]:
         existing = attachments(row)

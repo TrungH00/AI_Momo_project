@@ -1,5 +1,5 @@
 import io
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
@@ -17,9 +17,9 @@ from backend.schemas.core import (
 )
 from backend.schemas.responses import (
     AnalysisJob, BatchAnalysisResult, CaseDetail, EntityList, EntityView, RelationshipGraph, ReportDetail, ReportPage,
-    Submitted, WorkQueuePage,
+    ReportHistoryItem, Submitted, WorkQueuePage,
 )
-from backend.services import analysis_jobs, case, inbox, intelligence, matching, work_queue
+from backend.services import analysis_jobs, case, inbox, intelligence, matching, report_history, work_queue
 from backend.services.export import EXCEL, export_report
 from backend.services.intake import idempotency_key, submit
 
@@ -83,12 +83,15 @@ def list_reports(
     priority: Priority | None = None, duplicates_only: bool = False,
     q: Annotated[str | None, Query(max_length=160)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50, offset: Annotated[int, Query(ge=0, le=10**9)] = 0,
+    sort: Literal["priority", "newest"] = "priority",
+    analyzed_only: bool = False,
 ):
     state = request.app.state
     with state.database.session(snapshot=True) as connection:
         items, total = inbox.inbox(
             connection, state.settings.high_amount_vnd, source=source, status=status, priority=priority,
             duplicates_only=duplicates_only, q=q, limit=limit, offset=offset,
+            newest_first=sort == "newest", analyzed_only=analyzed_only,
         )
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
@@ -98,6 +101,12 @@ def report_detail(request: Request, report_id: Identifier, actor: Staff):
     state = request.app.state
     with state.database.session(snapshot=True) as connection:
         return inbox.report_detail(connection, report_id, state.settings.high_amount_vnd)
+
+
+@router.get("/reports/{report_id}/history", response_model=list[ReportHistoryItem])
+def get_report_history(request: Request, report_id: Identifier, actor: Staff):
+    with request.app.state.database.session(snapshot=True) as connection:
+        return report_history.history(connection, report_id)
 
 
 @router.patch("/reports/{report_id}/triage", response_model=ReportDetail)

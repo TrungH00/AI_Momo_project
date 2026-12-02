@@ -19,6 +19,17 @@ class Submitted(Tracking):
     id: Identifier
 
 
+class CustomerResponse(BaseModel):
+    message: str
+    updated_at: str
+
+
+class TrackingResult(Submitted):
+    received_at: str
+    evaluation_started_at: str | None
+    response: CustomerResponse | None
+
+
 class AttachmentView(BaseModel):
     id: Identifier
     media_type: Literal["image/jpeg", "image/png", "image/webp"]
@@ -87,6 +98,23 @@ class ReportDetail(ReportSummary):
     submitted_amount_vnd: int | None = None
     submitted_amount_known: bool = False
     analysis_state: Literal["queued", "running", "done", "failed"] | None = None
+
+
+class HistoryReference(BaseModel):
+    id: Identifier
+    source_ref: str | None
+    created_at: str
+    case_id: Identifier | None
+    outcome: CaseOutcome | None
+
+
+class ReportHistoryItem(BaseModel):
+    kind: Literal["phone", "bank_account", "url", "transaction", "email"]
+    value: str
+    issuer: str
+    count: int
+    outcomes: list[CaseOutcome]
+    references: list[HistoryReference]
 
 
 class AnalysisJob(BaseModel):

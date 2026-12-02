@@ -106,6 +106,7 @@ class SplitWorkItem(InputModel):
 class CloseCase(InputModel):
     outcome: CaseOutcome
     resolution: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    customer_response: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None = None
     blacklist_entity_ids: list[Identifier] = Field(default_factory=list, max_length=60)
 
     @model_validator(mode="after")

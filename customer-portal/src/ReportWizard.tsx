@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, CheckCircle2, ChevronRight, Clipboard } from 'lucide-react';
 import {
-  categoryMessages, incidentTime, initialIncident, reportFields, requestErrorMessage, submitReport, validateFiles, validateIncident,
+  categoryMessages, countDescriptionWords, incidentTime, initialIncident, maxDescriptionWords, reportFields,
+  requestErrorMessage, submitReport, validateFiles, validateIncident,
   type Incident, type IncidentErrors, type Receipt,
 } from './customerApi';
 import { useLanguage } from './i18n';
@@ -125,7 +126,7 @@ export function ReportWizard({ onTrack }: { onTrack: (code: string) => void }) {
         {step === 0 && <IncidentFields incident={incident} errors={errors} change={change} />}
         {step === 1 && (
           <>
-            <p className="muted">{t('evidenceHelp')}</p>
+            <p className="muted form-help">{t('evidenceHelp')}</p>
             <UploadImages files={files} onChange={(next) => {
               setFiles(next);
               setAgreed(false);
@@ -155,8 +156,8 @@ export function ReportWizard({ onTrack }: { onTrack: (code: string) => void }) {
   );
 }
 
-function Field({ field, label, required, error, children }: {
-  field: keyof Incident; label: string; required?: boolean; error?: CopyKey; children: ReactNode;
+function Field({ field, label, required, help, error, children }: {
+  field: keyof Incident; label: string; required?: boolean; help?: CopyKey; error?: CopyKey; children: ReactNode;
 }) {
   const { t } = useLanguage();
   return (
@@ -164,6 +165,7 @@ function Field({ field, label, required, error, children }: {
       <label htmlFor={`incident-${field}`}>
         {label} {required && <span className="required">{t('required')}</span>}
       </label>
+      {help && <p className="muted form-help" id={`incident-${field}-help`}>{t(help)}</p>}
       {children}
       {error && <p className="field-error" id={`incident-${field}-error`} role="alert">{t(error)}</p>}
     </div>
@@ -174,12 +176,16 @@ function IncidentFields({ incident, errors, change }: {
   incident: Incident; errors: IncidentErrors; change: (field: keyof Incident, value: string) => void;
 }) {
   const { t } = useLanguage();
+  const wordCount = countDescriptionWords(incident.description);
 
   function bind(field: keyof Incident) {
+    const id = `incident-${field}`;
+    const descriptions = field === 'description' ? [`${id}-help`, `${id}-count`] : [];
+    if (errors[field]) descriptions.push(`${id}-error`);
     return {
-      id: `incident-${field}`, value: incident[field],
+      id, value: incident[field],
       'aria-invalid': errors[field] ? true : undefined,
-      'aria-describedby': errors[field] ? `incident-${field}-error` : undefined,
+      'aria-describedby': descriptions.join(' ') || undefined,
       onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
         change(field, event.target.value),
     };
@@ -195,8 +201,11 @@ function IncidentFields({ incident, errors, change }: {
           <ChevronRight size={19} aria-hidden="true" />
         </div>
       </Field>
-      <Field field="description" label={t('description')} required error={errors.description}>
-        <textarea required rows={5} maxLength={9000} placeholder={t('descriptionPlaceholder')} {...bind('description')} />
+      <Field field="description" label={t('description')} required help="descriptionHelp" error={errors.description}>
+        <textarea required rows={6} maxLength={9000} placeholder={t('descriptionPlaceholder')} {...bind('description')} />
+        <p id="incident-description-count" className="muted description-count" data-over-limit={wordCount > maxDescriptionWords}>
+          {t({ key: 'descriptionWordCount', values: { count: String(wordCount), limit: String(maxDescriptionWords) } })}
+        </p>
       </Field>
       <details className="incident-details" open={Boolean(incident.occurred || incident.channel || incident.transaction
         || incident.amount || incident.recipient || incident.link) || undefined}>
@@ -295,7 +304,7 @@ function ReportReceipt({ receipt, heading, onTrack }: {
       <h2 ref={heading} tabIndex={-1}>{t('receiptHeading')}</h2>
       <p className="muted">{t('receiptDescription')}</p>
       <div className="review-card receipt-codes">
-        <div><h3>{t('reference')}</h3><CopyCode value={`FB-${receipt.id.slice(0, 8).toUpperCase()}`} label={t('copyReference')} /></div>
+        <div><h3>{t('reportId')}</h3><div className="code-row"><code>{receipt.id}</code></div></div>
         <div><h3>{t('lookupCode')}</h3><CopyCode value={receipt.lookup_code} label={t('copyLookupCode')} /></div>
         <p className="muted">{t('keepLookupCode')}</p>
       </div>
