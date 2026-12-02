@@ -29,7 +29,7 @@ Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy đư�
 
 ![Lưu đồ FraudBridge từ tiếp nhận phản ánh, bổ sung ảnh và đối chiếu bằng chứng đến chốt hồ sơ](docs/FraudBridge-Core-Workflow.png)
 
-1. **Tiếp nhận.** Đức lưu bản gốc, ảnh và mã tra cứu. Pre-check của Hiếu gợi ý thông tin còn thiếu trước khi khách gửi.
+1. **Tiếp nhận.** Khách dùng cổng của Linh để gửi phản ánh và lấy mã tra cứu. API lưu lời kể, thông tin giao dịch và ảnh chung với Report Hub của Đức. Khi Report Hub đang mở, nút **Mở phản ánh** xuất hiện cho lượt gửi mới.
 2. **Phân tích.** Hàng đợi SQLite điều phối từng phản ánh. Gemini Flash-Lite đọc lời kể, OCR đọc ảnh, backend kiểm tra đoạn trích và lưu về phản ánh gốc.
 3. **Đối chiếu.** SQLite v5 dò bản gửi trùng và định danh có nguồn. Embedding của Hiếu gợi ý thủ đoạn tương đồng để nhân viên xác minh. Nhân viên duyệt hồ sơ, ghi kết luận và xuất Excel.
 4. **Hỏi theo hồ sơ.** Copilot dùng Gemini Hydrogen để chọn đoạn nguồn đã lưu trong hồ sơ, rồi hiển thị bằng chứng để nhân viên mở lại.
@@ -38,12 +38,14 @@ Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy đư�
 
 ## Chạy web demo
 
-Tại thư mục repo, dùng Python 3.12 và chạy các lệnh chuẩn bị một lần. Nếu đã có `.venv` hoạt động, bỏ qua lệnh tạo môi trường.
+Mở PowerShell ở thư mục `Test_Phase`. Lần đầu dùng Node.js 22.12+ và Python 3.12 64-bit để chuẩn bị cả hai giao diện.
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-ai.txt -r requirements-gemini.txt
 .\.venv\Scripts\python.exe -m backend.models.local
+npm.cmd ci
+npm.cmd run build:customer
 ```
 
 Để bật Gemini, sao chép `.env.example` thành `.env` nếu chưa có, rồi điền khóa riêng vào `GEMINI_API_KEY`. File `.env` được Git bỏ qua. Mỗi máy dùng khóa riêng khi thử local. Khi chạy trên máy chủ, đặt khóa trong biến môi trường của host. [Tạo khóa ở Google AI Studio](https://aistudio.google.com/apikey)
@@ -56,7 +58,16 @@ Remove-Item Env:FB_AI_PROVIDER -ErrorAction SilentlyContinue
 .\.venv\Scripts\python.exe -m backend.demo
 ```
 
-Mở [FraudBridge trên máy](http://127.0.0.1:8001). Nếu để trống khóa, bỏ qua `--check-gemini` để chạy local với OCR Tesseract và E5. `/health` cho biết provider đã cấu hình. Lệnh `--check-gemini` gửi dữ liệu giả lập để kiểm tra quyền sử dụng cả ba model.
+Sau khi chạy backend, mở hai tab để thử:
+
+| Giao diện | Địa chỉ mặc định |
+| --- | --- |
+| Người dùng | [Gửi và tra cứu phản ánh](http://127.0.0.1:8001/customer/) |
+| Vận hành | [Report Hub](http://127.0.0.1:8001/) |
+
+Gửi một phản ánh từ cổng người dùng. Ở Report Hub, bấm **Mở phản ánh** trong thông báo mới. Sau khi đội ngũ yêu cầu ảnh hoặc chốt hồ sơ, dùng mã tra cứu trên cổng người dùng để thấy trạng thái và yêu cầu bổ sung. Hai giao diện dùng cùng một FastAPI và một SQLite.
+
+Nếu để trống khóa, bỏ qua `--check-gemini` để chạy local với OCR Tesseract và E5. `/health` cho biết provider đã cấu hình. Lệnh `--check-gemini` gửi dữ liệu giả lập để kiểm tra quyền sử dụng cả ba model.
 
 Gemini nhận văn bản đã che các định danh nhận dạng được theo mẫu. Dùng dữ liệu giả lập khi kiểm thử cloud. Ảnh được đọc trên máy. Chỉ bật `FB_GEMINI_SEND_IMAGES=1` khi được phép gửi ảnh đến provider. Khi Hydrogen hết thời gian hoặc gặp lỗi dịch vụ, Copilot thử Flash-Lite. Backend dùng xử lý local khi Gemini không trả được kết quả.
 

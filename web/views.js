@@ -349,6 +349,10 @@ export function hubView(overview, listing, state) {
           </div>
         </div>
       </div>
+      <div id="customer-intake" class="customer-intake" role="status" hidden>
+        <span>${icon("inbox")} Có phản ánh mới từ cổng người dùng</span>
+        ${link("Mở phản ánh", "#reports", "right", "small")}
+      </div>
       <div class="queue-modes tabs" role="group" aria-label="Cách xem hàng chờ">
         <button type="button" class="tab" data-action="view-work" aria-pressed="${byWork}">${icon("folder")}Theo vụ việc</button>
         <button type="button" class="tab" data-action="view-reports" aria-pressed="${!byWork}">${icon("list")}Từng phản ánh</button>

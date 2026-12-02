@@ -19,7 +19,7 @@ from backend.services.matching import ENTITY_COLUMNS, graph, normalize, replace_
 logger = logging.getLogger(__name__)
 PHONE = r"(?:\+84[ .-]?|0)[1-9](?:[ .-]?[0-9]){8,9}(?![0-9])"
 PHONE_ROLE = r"Số người gọi|Caller phone|Số tổng đài|Tổng đài|Hotline|Số điện thoại của tôi|Số của tôi|Cuộc gọi từ số"
-URL_ROLE = r"Link được gửi|Link sent|Gửi (?:cho tôi )?(?:đường dẫn|link)"
+URL_ROLE = r"Link được gửi|Link sent|Đường dẫn nghi vấn|Gửi (?:cho tôi )?(?:đường dẫn|link)"
 RULES = (
     ("url", re.compile(rf"(?:\b(?P<role>{URL_ROLE})[ \t]*:?[ \t]*)?(?P<value>https?://[^\s<>]+)", re.I)),
     (
@@ -36,6 +36,7 @@ ROLES = {
     "số tổng đài": "hotline", "tổng đài": "hotline", "hotline": "hotline",
     "số của tôi": "victim", "số điện thoại của tôi": "victim", "nghi vấn": "suspect",
     "link được gửi": "suspect", "link sent": "suspect", "gửi đường dẫn": "suspect", "gửi link": "suspect",
+    "đường dẫn nghi vấn": "suspect",
     "gửi cho tôi đường dẫn": "suspect", "gửi cho tôi link": "suspect",
 }
 PATTERNS = (

@@ -205,6 +205,12 @@ svg.icon { width: 19px; height: 19px; flex: none; vertical-align: middle; }
 .queue-head { padding: 10px 15px 7px; flex-wrap: wrap; }
 .queue-controls .icon-button { min-height: 34px; }
 .queue-controls .view-toggle button { min-height: 30px; }
+.customer-intake {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+  margin: 0 16px 10px; padding: 6px 10px; border: 1px solid #d5e4cc; border-radius: 8px;
+  background: #edf6e7; color: #304c26; font-size: .85rem;
+}
+.customer-intake > span { display: flex; align-items: center; gap: 7px; }
 .queue-head [aria-expanded="true"] { color: #355c1d; background: var(--pale); border-color: #d7e7cc; }
 .inbox-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 0 18px 13px; }
 .tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }

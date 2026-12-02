@@ -45,7 +45,8 @@ const messages = {
 };
 
 let current = { name: "reports", id: "" };
-let navigationRequest, listRequest, chartRequest;
+let navigationRequest, listRequest, chartRequest, intakeTimer;
+let lastIntake, newIntakeReport;
 let overview, listing, report, graph, caseRows, selectedCase, caseComparison;
 let lastReport = "";
 let caseFilter = "";
@@ -237,6 +238,7 @@ async function renderPage(scroll = true) {
   chartRequest?.abort();
   clearTimeout(searchTimer);
   clearTimeout(activityTimer);
+  clearTimeout(intakeTimer);
   if (scroll && hubPopover.matches(":popover-open")) hubPopover.hidePopover();
   navigationRequest = new AbortController();
   const { signal } = navigationRequest;
@@ -322,6 +324,8 @@ async function renderPage(scroll = true) {
       if (name === "reports" && !id) {
         syncBatchSelection();
         watchWork();
+        showNewIntake();
+        watchIntake(signal);
       }
       if (name === "analysis" && id === "batch") watchBatch(signal);
       else if (name === "analysis" && id) watchAnalysis(id, signal);
@@ -343,6 +347,31 @@ function watchWork() {
     if (dialog.open || document.querySelector("#report-list")?.contains(document.activeElement)) watchWork();
     else refreshList(true);
   }, 1800);
+}
+
+function showNewIntake() {
+  const notice = document.querySelector("#customer-intake");
+  notice.hidden = !newIntakeReport;
+  notice.querySelector("a").href = newIntakeReport ? `#reports/${newIntakeReport}` : "#reports";
+}
+
+async function watchIntake(signal) {
+  if (signal.aborted) return;
+  try {
+    if (!document.hidden) {
+      const incoming = await api("/api/workspace/customer-intake", { signal });
+      if (signal.aborted) return;
+      if (lastIntake !== undefined && incoming.event_id > lastIntake) {
+        newIntakeReport = incoming.report_id;
+        showNewIntake();
+        await refreshChart();
+      }
+      lastIntake = incoming.event_id;
+    }
+  } catch (error) {
+    if (signal.aborted) return;
+  }
+  if (!signal.aborted) intakeTimer = setTimeout(() => watchIntake(signal), 2500);
 }
 
 function syncBatchSelection() {
@@ -924,6 +953,7 @@ function setView(view) {
 }
 
 document.addEventListener("click", async (event) => {
+  if (event.target.closest("#customer-intake a")) newIntakeReport = undefined;
   const button = event.target.closest("[data-action]");
   if (!event.target.closest("a, button, input, select, textarea")) {
     const row = event.target.closest("[data-report-id]");
