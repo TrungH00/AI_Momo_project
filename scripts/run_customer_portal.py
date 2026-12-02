@@ -19,6 +19,7 @@ CUSTOMER_ENDPOINTS = frozenset({
     "/api/customer/reports",
     "/api/customer/reports/status",
     "/api/customer/reports/evidence",
+    "/api/customer/reports/result",
 })
 MAX_REQUEST_BYTES = 26 * 1024 * 1024
 
@@ -101,7 +102,10 @@ def create_customer_app(backend_root: Path, data_dir: Path) -> FastAPI:
     from backend.core.database import Database, SCHEMA_VERSION
     from backend.core.settings import Settings
     from backend.core.storage import LocalStorage, S3Storage
+    from backend.models.records import customer_view
     from backend.routers import customer
+    from backend.schemas.core import LookupInput
+    from backend.services.intake import lookup
 
     database = Database(database_path)
     with database.session() as connection:
@@ -122,6 +126,36 @@ def create_customer_app(backend_root: Path, data_dir: Path) -> FastAPI:
     app.state.storage = S3Storage(settings) if settings.s3_bucket else LocalStorage(data_dir / "images")
     app.add_middleware(CustomerBoundary)
     app.include_router(customer.router)
+
+    @app.post("/api/customer/reports/result")
+    def report_result(payload: LookupInput):
+        with database.session(snapshot=True) as connection:
+            report = lookup(connection, payload.lookup_code)
+            evaluation = connection.execute(
+                """SELECT created_at FROM audit_logs
+                   WHERE (report_id = :report_id AND action IN ('report_triaged', 'evidence_requested'))
+                      OR (case_id = :case_id AND action = 'reports_grouped' AND EXISTS (
+                             SELECT 1 FROM json_each(details, '$.report_ids') WHERE value = :report_id
+                         ))
+                   ORDER BY created_at, id LIMIT 1""",
+                {"report_id": report["id"], "case_id": report["case_id"]},
+            ).fetchone()
+            response = None
+            if report["status"] == "resolved":
+                closed_case = connection.execute(
+                    "SELECT resolution, closed_at FROM cases WHERE id = ? AND status = 'closed'",
+                    (report["case_id"],),
+                ).fetchone()
+                if closed_case and closed_case["closed_at"] and (closed_case["resolution"] or "").strip():
+                    response = {"message": closed_case["resolution"], "updated_at": closed_case["closed_at"]}
+            return {
+                **customer_view(report),
+                "id": report["id"],
+                "received_at": report["created_at"],
+                "evaluation_started_at": evaluation["created_at"] if evaluation else None,
+                "response": response,
+            }
+
     app.mount("/", StaticFiles(directory=BUILD, html=True), name="customer")
     return app
 

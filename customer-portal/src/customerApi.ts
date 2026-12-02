@@ -1,4 +1,4 @@
-import type { CopyKey, Message } from './messages';
+import type { CopyKey, Language, Message } from './messages';
 
 export type Tracking = {
   lookup_code: string;
@@ -10,6 +10,23 @@ export type Tracking = {
 };
 
 export type Receipt = Tracking & { id: string };
+
+export type TrackingResult = Tracking & {
+  id: string;
+  received_at: string;
+  evaluation_started_at: string | null;
+  response: { message: string; updated_at: string } | null;
+};
+
+export function localizedSupportResponse(message: string, language: Language) {
+  // Operators can provide both languages under standalone [vi] and [en] lines in Resolution.
+  const sections = message.split(/^\[(vi|en)\][ \t]*\r?\n/gm);
+  const [prefix, firstLanguage, firstText, secondLanguage, secondText] = sections;
+  if (sections.length === 5 && !prefix.trim() && firstLanguage !== secondLanguage && firstText.trim() && secondText.trim()) {
+    return { text: (firstLanguage === language ? firstText : secondText).trim(), lang: language };
+  }
+  return { text: message };
+}
 
 export const categoryMessages = {
   'Suspicious Transaction': 'categoryTransaction',
@@ -37,11 +54,18 @@ export const initialIncident: Incident = {
 
 export type IncidentErrors = Partial<Record<keyof Incident, CopyKey>>;
 
+export const maxDescriptionWords = 400;
+
+export function countDescriptionWords(description: string) {
+  return description.match(/\S+/gu)?.length ?? 0;
+}
+
 export function validateIncident(incident: Incident): IncidentErrors {
   const errors: IncidentErrors = {};
   if (!Object.hasOwn(categoryMessages, incident.category)) errors.category = 'validationCategory';
   if (!incident.description.trim()) errors.description = 'validationDescription';
-  if (incident.description.length > 9000) errors.description = 'validationDescriptionLength';
+  else if (countDescriptionWords(incident.description) > maxDescriptionWords) errors.description = 'validationDescriptionWords';
+  else if (incident.description.length > 9000) errors.description = 'validationDescriptionLength';
   if (incident.occurred && Number.isNaN(new Date(incident.occurred).getTime())) errors.occurred = 'validationDate';
   if (incident.transaction.trim().length > 160) errors.transaction = 'validationTransaction';
   if (incident.amount && (!/^\d+$/.test(incident.amount) || Number(incident.amount) > 10 ** 15)) {
@@ -156,7 +180,7 @@ export function submitReport(fields: ReturnType<typeof reportFields>, files: Fil
 }
 
 export function trackReport(lookupCode: string) {
-  return customerRequest<Tracking>('/status', JSON.stringify({ lookup_code: lookupCode }), {
+  return customerRequest<TrackingResult>('/result', JSON.stringify({ lookup_code: lookupCode }), {
     'Content-Type': 'application/json',
   });
 }

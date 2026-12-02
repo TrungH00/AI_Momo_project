@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChevronDown, Globe } from 'lucide-react';
 import logo from '../../assets/Logo.png';
+import { categoryMessages } from './customerApi';
 import { LanguageProvider, useLanguage } from './i18n';
 import { ReportWizard } from './ReportWizard';
 import { ReportTracker } from './ReportTracker';
@@ -9,11 +10,14 @@ import './styles.css';
 
 function CustomerPortal() {
   const { language, setLanguage, t } = useLanguage();
-  const [view, setView] = useState<'report' | 'track'>('report');
+  const [view, setView] = useState<'report' | 'track' | 'help'>('report');
   const [lookupCode, setLookupCode] = useState('');
+  const [wizardKey, setWizardKey] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const navigated = useRef(false);
-  const pageTitle = t(view === 'report' ? 'hubTitle' : 'trackTitle');
+  const previousView = useRef<'report' | 'help'>('report');
+  const isTracking = view === 'track';
+  const pageTitle = t(isTracking ? 'trackTitle' : 'hubTitle');
 
   useEffect(() => {
     document.title = `${pageTitle} | FraudBridge AI`;
@@ -24,9 +28,21 @@ function CustomerPortal() {
   }, [view]);
 
   function openTracker(code = '') {
+    if (view !== 'track') previousView.current = view;
     navigated.current = true;
     setLookupCode(code);
     setView('track');
+  }
+
+  function openSupportView(destination: 'report' | 'help') {
+    navigated.current = true;
+    setLookupCode('');
+    setView(destination);
+  }
+
+  function startNewRequest() {
+    setWizardKey((key) => key + 1);
+    openSupportView('report');
   }
 
   return (
@@ -35,9 +51,9 @@ function CustomerPortal() {
         <div className="portal-header__inner">
           <img className="brand-logo" src={logo} alt="FraudBridge AI" width={752} height={198} />
           <nav aria-label={t('portalNavigation')}>
-            {view === 'report'
-              ? <button className="button secondary" type="button" onClick={() => openTracker()}>{t('trackAction')}</button>
-              : <button className="button secondary" type="button" onClick={() => { setLookupCode(''); setView('report'); }}>{t('backToHub')}</button>}
+            {isTracking
+              ? <button className="button secondary" type="button" onClick={() => openSupportView(previousView.current)}>{t('back')}</button>
+              : <button className="button secondary" type="button" onClick={() => openTracker()}>{t('trackAction')}</button>}
           </nav>
         </div>
       </header>
@@ -45,19 +61,29 @@ function CustomerPortal() {
       <main className="portal-layout">
         <div className="portal-intro">
           <span className="portal-name">{t('hubTitle')}</span>
-          <h1 ref={heading} tabIndex={-1}>{t(view === 'report' ? 'homeHeading' : 'trackTitle')}</h1>
-          <p>{t(view === 'report' ? 'homeDescription' : 'trackDescription')}</p>
+          <h1 ref={heading} tabIndex={-1}>{t(isTracking ? 'trackTitle' : 'homeHeading')}</h1>
+          <p>{t(isTracking ? 'trackDescription' : 'homeDescription')}</p>
           <aside className="privacy-note" aria-label={t('privacyTitle')}>
             <strong>{t('privacyTitle')}</strong>
-            <p>{t(view === 'report' ? 'privacyReport' : 'privacyTrack')}</p>
+            <p>{t(isTracking ? 'privacyTrack' : 'privacyReport')}</p>
           </aside>
         </div>
 
         <div className="portal-work">
           <div hidden={view !== 'report'}>
-            <ReportWizard onTrack={openTracker} />
+            <ReportWizard key={wizardKey} onTrack={openTracker} />
           </div>
-          {view === 'track' && <ReportTracker initialCode={lookupCode} />}
+          {isTracking && <ReportTracker initialCode={lookupCode}
+            onHelp={() => openSupportView('help')} onNewRequest={startNewRequest} />}
+          {view === 'help' && (
+            <section className="surface help-center" aria-labelledby="support-categories">
+              <h2 id="support-categories">{t('supportCategories')}</h2>
+              <ul className="support-categories">
+                {Object.values(categoryMessages).map((category) => <li key={category}>{t(category)}</li>)}
+              </ul>
+              <button className="button primary" type="button" onClick={startNewRequest}>{t('homeAction')}</button>
+            </section>
+          )}
         </div>
       </main>
       <div className="language-switcher">
