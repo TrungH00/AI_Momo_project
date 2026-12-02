@@ -92,8 +92,10 @@ def close_case(connection: sqlite3.Connection, case_id: str, decision: CloseCase
             "SELECT details FROM audit_logs WHERE case_id = ? AND action = 'case_closed' ORDER BY id DESC LIMIT 1",
             (case_id,),
         ).fetchone()
+        previous = json.loads(prior["details"]) if prior else {}
         if (prior and case["resolution"] == decision.resolution and case["outcome"] == decision.outcome
-                and json.loads(prior["details"])["blacklist_entity_ids"] == entity_ids):
+                and previous.get("blacklist_entity_ids") == entity_ids
+                and previous.get("customer_response") == decision.customer_response):
             return
         raise HTTPException(409, detail="Case is already closed.")
 
@@ -125,7 +127,7 @@ def close_case(connection: sqlite3.Connection, case_id: str, decision: CloseCase
                               updated_at = ? WHERE case_id = ?""",
         (now, case_id),
     )
-    audit(
-        connection, "case_closed", actor, case_id=case_id,
-        details={"outcome": decision.outcome, "blacklist_entity_ids": entity_ids, "added_to_blacklist": inserted},
-    )
+    details = {"outcome": decision.outcome, "blacklist_entity_ids": entity_ids, "added_to_blacklist": inserted}
+    if decision.customer_response:
+        details["customer_response"] = decision.customer_response
+    audit(connection, "case_closed", actor, case_id=case_id, details=details)

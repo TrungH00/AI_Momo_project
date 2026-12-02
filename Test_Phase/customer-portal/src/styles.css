@@ -207,7 +207,7 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .progress [aria-current='step'] .progress-marker { background: var(--accent); color: var(--paper); }
 .progress [data-complete='true'] .progress-marker { background: var(--tint); color: var(--accent); }
 
-.wizard-form, .receipt, .tracker {
+.wizard-form, .receipt, .tracker, .help-center {
   display: grid;
   gap: 1rem;
   padding: clamp(1rem, 4vw, 2rem);
@@ -261,8 +261,14 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   background-repeat: no-repeat;
 }
 
-.field textarea { min-block-size: 7rem; resize: vertical; }
+.field textarea { min-block-size: 7rem; resize: vertical; line-height: 1.55; }
+.form-help { font-size: 0.9rem; }
+.description-count { font-size: 0.8125rem; text-align: end; }
+.description-count[data-over-limit='true'] { color: var(--red-text); }
 .field :is(input, textarea)::placeholder { color: #716873; }
+#incident-description::placeholder,
+.incident-details input::placeholder { font-size: 0.875rem; }
+.incident-details input[type='datetime-local'][value='']::-webkit-datetime-edit { font-size: 0.875rem; }
 .field [aria-invalid='true'] { border-color: var(--accent); }
 
 .category-select { position: relative; }
@@ -514,6 +520,7 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .tracker-form, .tracking-result, .additional-evidence { display: grid; gap: 0.85rem; }
 .tracker-form .button, .additional-evidence .button { justify-self: start; }
 .tracking-result { padding-block-start: 1rem; border-block-start: 1px solid var(--line); }
+.tracking-id { padding-block-end: 0.9rem; border-block-end: 1px solid var(--line); }
 .additional-evidence { padding-block-start: 0.75rem; }
 
 .status-chip {
@@ -527,6 +534,56 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 
 .status-chip[data-status='in_review'] { color: #735008; background: #fff0cb; }
 .status-chip[data-status='resolved'] { color: #25603a; background: #e8f6ed; }
+
+.tracking-progress {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tracking-progress li {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.15rem 0.7rem;
+  padding-block: 0.55rem;
+  font-size: 0.9375rem;
+}
+
+.tracking-progress li:not(:last-child)::before {
+  position: absolute;
+  inset-inline-start: 0.825rem;
+  inset-block: 1.35rem -1.35rem;
+  border-inline-start: 1px solid var(--line-strong);
+  content: '';
+}
+
+.tracking-progress .progress-marker { position: relative; }
+.tracking-progress [data-state='complete'] .progress-marker { background: var(--tint); color: var(--accent); }
+.tracking-progress [data-state='active'] .progress-marker { background: #fff0cb; color: #735008; }
+.tracking-stage { display: grid; gap: 0.15rem; }
+.tracking-stage :is(time, span), .stage-state { color: var(--muted); font-size: 0.875rem; }
+.tracking-progress [data-state='active'] .stage-state { color: #735008; }
+.tracking-progress [data-state='complete'] .stage-state { color: var(--accent); }
+
+.support-response {
+  display: grid;
+  gap: 0.4rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.support-response time { white-space: nowrap; }
+
+.tracking-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; padding-block-start: 0.35rem; }
+.tracking-actions .button { flex: 1 1 11rem; }
+
+.support-categories { display: grid; gap: 0.55rem; margin: 0; padding-inline-start: 1.2rem; }
+.help-center .button { justify-self: start; }
 
 @media (max-width: 52rem) {
   .portal-layout { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; max-inline-size: 43rem; }
@@ -549,6 +606,8 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
     text-align: center;
   }
   .progress li::after { display: none; }
+  .tracking-progress li { grid-template-columns: auto minmax(0, 1fr); }
+  .stage-state { grid-column: 2; }
 }
 
 @media (prefers-reduced-motion: reduce) {

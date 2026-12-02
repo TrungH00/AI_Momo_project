@@ -1,5 +1,5 @@
 import io
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
@@ -13,13 +13,13 @@ from backend.routers.customer import AmountVnd, ReportText, RequestKey, Transact
 from backend.schemas.core import (
     AnalysisBatchInput, CloseCase, EntitiesInput, Identifier, Priority, Reference, ReportStatus, RequestEvidence, Source,
     TriageInput,
-    SplitWorkItem, WorkCaseInput,
+    SplitWorkItem, WorkCaseInput, WorkQueueScope,
 )
 from backend.schemas.responses import (
     AnalysisJob, BatchAnalysisResult, CaseDetail, EntityList, EntityView, RelationshipGraph, ReportDetail, ReportPage,
-    Submitted, WorkQueuePage,
+    ReportHistoryItem, Submitted, WorkQueuePage,
 )
-from backend.services import analysis_jobs, case, inbox, intelligence, matching, work_queue
+from backend.services import analysis_jobs, case, inbox, intelligence, matching, report_history, work_queue
 from backend.services.export import EXCEL, export_report
 from backend.services.intake import idempotency_key, submit
 
@@ -30,13 +30,15 @@ router = APIRouter(prefix="/api/inbox", tags=["Report Hub"])
 @router.get("/work-queue", response_model=WorkQueuePage)
 def work_items(
     request: Request, actor: Staff, source: Source | None = None, priority: Priority | None = None,
+    scope: WorkQueueScope = "all",
     duplicates_only: bool = False, review_only: bool = False, q: Annotated[str | None, Query(max_length=160)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 8, offset: Annotated[int, Query(ge=0, le=10**9)] = 0,
 ):
     state = request.app.state
     with state.database.session(snapshot=True) as connection:
         return work_queue.work_page(connection, state.settings.high_amount_vnd, source=source, priority=priority,
-                                    q=q, duplicates_only=duplicates_only, review_only=review_only, limit=limit, offset=offset)
+                                    q=q, duplicates_only=duplicates_only, review_only=review_only, scope=scope,
+                                    limit=limit, offset=offset)
 
 
 @router.post("/work-queue/case", response_model=CaseDetail, status_code=201)
@@ -81,12 +83,15 @@ def list_reports(
     priority: Priority | None = None, duplicates_only: bool = False,
     q: Annotated[str | None, Query(max_length=160)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50, offset: Annotated[int, Query(ge=0, le=10**9)] = 0,
+    sort: Literal["priority", "newest"] = "priority",
+    analyzed_only: bool = False,
 ):
     state = request.app.state
     with state.database.session(snapshot=True) as connection:
         items, total = inbox.inbox(
             connection, state.settings.high_amount_vnd, source=source, status=status, priority=priority,
             duplicates_only=duplicates_only, q=q, limit=limit, offset=offset,
+            newest_first=sort == "newest", analyzed_only=analyzed_only,
         )
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
@@ -96,6 +101,12 @@ def report_detail(request: Request, report_id: Identifier, actor: Staff):
     state = request.app.state
     with state.database.session(snapshot=True) as connection:
         return inbox.report_detail(connection, report_id, state.settings.high_amount_vnd)
+
+
+@router.get("/reports/{report_id}/history", response_model=list[ReportHistoryItem])
+def get_report_history(request: Request, report_id: Identifier, actor: Staff):
+    with request.app.state.database.session(snapshot=True) as connection:
+        return report_history.history(connection, report_id)
 
 
 @router.patch("/reports/{report_id}/triage", response_model=ReportDetail)

@@ -8,8 +8,8 @@ from backend.core.storage import read_images
 from backend.models.records import customer_view
 from backend.schemas.ai_extraction import PreCheckInput, PreCheckResult
 from backend.schemas.core import Identifier, LookupInput, Reference, ReportInput
-from backend.schemas.responses import Submitted, Tracking
-from backend.services.intake import idempotency_key, lookup, submit, supplement
+from backend.schemas.responses import Submitted, Tracking, TrackingResult
+from backend.services.intake import idempotency_key, lookup, submit, supplement, tracking_result
 
 
 router = APIRouter(prefix="/api/customer", tags=["Customer"])
@@ -67,6 +67,14 @@ def receive(
 def status(request: Request, response: Response, payload: LookupInput):
     with request.app.state.database.session() as connection:
         item = customer_view(lookup(connection, payload.lookup_code))
+    response.headers["Cache-Control"] = "no-store"
+    return item
+
+
+@router.post("/reports/result", response_model=TrackingResult)
+def result(request: Request, response: Response, payload: LookupInput):
+    with request.app.state.database.session(snapshot=True) as connection:
+        item = tracking_result(connection, payload.lookup_code)
     response.headers["Cache-Control"] = "no-store"
     return item
 

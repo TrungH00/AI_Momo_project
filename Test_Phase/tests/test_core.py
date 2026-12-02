@@ -523,6 +523,15 @@ class CoreTest(unittest.TestCase):
         all_sources = {member["report"]["id"] for member in group["members"]}
         self.assertEqual(all_sources, {report["id"] for report in reports})
         self.assertEqual(original["items"][1]["members"][0]["report"]["id"], other[1]["id"])
+        self.assertEqual(original["summary"], {
+            "reports": 30, "items": 7, "focus": 2, "priority": 1, "linked": 1, "duplicates": 1, "pending": 11,
+        })
+        for scope, expected in (("focus", 2), ("priority", 1), ("linked", 1), ("duplicates", 1)):
+            scoped = self.client.get(path, headers=STAFF, params={"scope": scope, "limit": 1}).json()
+            self.assertEqual(scoped["total"], expected)
+            self.assertEqual(scoped["items"][0]["id"], group["id"])
+            self.assertEqual(scoped["summary"], original["summary"])
+        self.assertEqual(self.client.get(path, headers=STAFF, params={"scope": "unknown"}).status_code, 422)
         review = self.client.get(path, headers=STAFF, params={"review_only": True}).json()
         self.assertEqual([item["members"][0]["report"]["id"] for item in review["items"]], [other[-1]["id"]])
         filtered = self.client.get(path, headers=STAFF, params={"source": "partner", "q": "Bản chuyển tiếp 4"}).json()

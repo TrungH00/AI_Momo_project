@@ -1,39 +1,50 @@
 import {
-  action, analysisView, batchProgress, batchResults, batchView, caseAnswerView, caseDetail, caseList, caseRef, connectionDetails, dialogView, esc,
-  formActions, graphPlot, hubView, icon, linkReportView, linksView, overviewCaption, overviewView, pages, ref, reportList,
-  reportPicker, reportText, settingsView, sourceView, sources, statusTabs, statuses, subject, workGroup, workList,
-} from "./views.js";
+  action, analysisHistory, analysisView, batchProgress, batchResults, batchView, caseAnswerView, caseDetail, caseList, caseRef, connectionDetails, dialogView, esc,
+  formActions, graphPlot, hubView, intakeAnalyticsView, linkReportView, linksView, overviewCaption, overviewView, pages, ref, reportList,
+  reportPicker, sourceView, sources, statusTabs, statuses, subject, workGroup, workList,
+} from "./views.js?v=18";
 
 const screen = document.querySelector("#screen");
 const pane = screen.querySelector(".screen-pane");
 const nav = document.querySelector("#navigation");
-const switchCurrent = document.querySelector("#switch-current");
+const switchFan = document.querySelector("#switch-fan");
+const switchHome = document.querySelector("#switch-home");
+const switchToggle = document.querySelector("#switch-toggle");
 const switchOptions = document.querySelector("#switch-options");
+const switchCount = switchToggle.querySelector(".switch-count");
+const switchImage = switchToggle.querySelector("img");
+const shortcutSlots = [...switchOptions.querySelectorAll("a[data-section]")].map((link) => ({
+  section: link.dataset.section, link, image: link.querySelector("img"), label: link.querySelector(".switch-label"),
+}));
+const switchApps = Object.fromEntries(shortcutSlots.map(({ section, image, label }) =>
+  [section, { image: image.getAttribute("src"), label: label.textContent }],
+));
+switchApps.reports = { image: switchImage.getAttribute("src"), label: switchHome.textContent };
 const title = document.querySelector("#screen-title");
 const topActions = document.querySelector("#screen-actions");
 const dialog = document.querySelector("#dialog");
 const hubPopover = document.querySelector("#hub-popover");
 const toast = document.querySelector("#toast");
-topActions.innerHTML = action("Tìm phản ánh", "hub-search", "search") + action("Gửi phản ánh", "send-report", "plus", "accent");
+topActions.innerHTML = action("Tìm phản ánh", "hub-search", "search", "small")
+  + action("Nhập phản ánh", "send-report", "plus", "small momo");
 for (const trigger of topActions.children) {
   trigger.setAttribute("aria-controls", "hub-popover");
   trigger.setAttribute("aria-expanded", "false");
 }
 const searchTrigger = topActions.querySelector('[data-action="hub-search"]');
-const LIMIT = 8;
 const BATCH_LIMIT = 20;
+const WORK_LIMIT = 8;
 const BATCH_KEY = "fraudbridge-analysis-batch";
 let batchIds = (sessionStorage.getItem(BATCH_KEY) || "").split(",").filter((id) => /^[a-f0-9]{32}$/.test(id)).slice(0, BATCH_LIMIT);
 let batch;
+let submittingBatch = false;
 const QUICK_REPORTS = 4;
-const preferences = {
-  queueView: localStorage.getItem("fraudbridge-queue-view") === "cards" ? "cards" : "table",
-  reduceMotion: localStorage.getItem("fraudbridge-reduce-motion") === "true",
-};
-document.documentElement.classList.toggle("reduce-motion", preferences.reduceMotion);
+const reduceMotion = localStorage.getItem("fraudbridge-reduce-motion") === "true";
+document.documentElement.classList.toggle("reduce-motion", reduceMotion);
 const hub = {
-  q: "", days: 14, mode: "reports", view: preferences.queueView, offset: 0, status: "", source: "", priority: "",
-  duplicates: false, review: false, filters: false, metricsOpen: false, selected: new Set(),
+  q: "", days: 14, mode: "reports", scope: "focus", offset: 0, status: "", source: "", priority: "",
+  view: localStorage.getItem("fraudbridge-queue-view") === "cards" ? "cards" : "table",
+  duplicates: false, review: false, filters: false, selected: new Set(),
 };
 const messages = {
   "Report not found.": "Không tìm thấy phản ánh hoặc mã tra cứu.",
@@ -46,18 +57,21 @@ const messages = {
 
 let current = { name: "reports", id: "" };
 let navigationRequest, listRequest, chartRequest, intakeTimer;
-let lastIntake, newIntakeReport;
+let lastIntake, intakeRefreshPending;
 let overview, listing, report, graph, caseRows, selectedCase, caseComparison;
+let reportHistory;
+let reportQueue = [];
 let lastReport = "";
 let caseFilter = "";
 let selectedLink = "";
-let highlighting = true;
 let searchTimer, activityTimer, toastTimer, imageUrl;
 let formKey = "";
 let pendingAnalysis = "";
 let linkPreviewRequest, linkPreviewOpener;
 let previewObserver;
-let reportCount;
+let openReportCount;
+let switcherPinned = false;
+let switcherCloseTimer;
 let hubAnchor;
 let renderedPage;
 const previewUrls = [];
@@ -65,12 +79,19 @@ const checkedDrafts = new WeakMap();
 
 function route() {
   const [name, id = "", context = "", linkType = ""] = location.hash.slice(1).split("/");
+  if (name === "settings") history.replaceState(history.state, "", "#reports");
   if (!Object.hasOwn(pages, name)) return { name: "reports", id: "" };
+  if (name === "reports" && (id === "analytics" || id === "review")) return { name, id: "", section: id };
   if (name === "analysis" && id === "batch" && batchIds.length) return { name, id };
+  if (name === "analysis" && id === "list") {
+    const page = /^[1-9][0-9]{0,6}$/.test(context) ? Number(context) : 1;
+    return { name, id: "", resultsPage: page };
+  }
   const peer = name === "links" && /^[a-f0-9]{32}$/.test(context) ? context : "";
   return {
-    name, id: name !== "settings" && /^[a-f0-9]{32}$/.test(id) ? id : "",
+    name, id: /^[a-f0-9]{32}$/.test(id) ? id : "",
     peer, linkType, fromBatch: batchIds.length > 0 && ((name === "analysis" && context === "batch") || Boolean(peer)),
+    resultsPage: name === "analysis" && context === "list" && /^[1-9][0-9]{0,6}$/.test(linkType) ? Number(linkType) : 1,
   };
 }
 
@@ -115,62 +136,71 @@ function showToast(message, error = false) {
 }
 
 function expandSwitcher(expanded) {
+  clearTimeout(switcherCloseTimer);
   if (expanded) {
-    if (switchOptions.dataset.section !== current.name) {
-      switchOptions.dataset.section = current.name;
-      switchOptions.innerHTML = Object.keys(pages).filter((name) => name !== current.name).map((name) =>
-        `<a class="switch-option" data-section="${name}" href="#${name}">${switcherContent(name)}</a>`).join("");
+    for (const { link } of shortcutSlots) {
+      const name = link.dataset.section;
+      const id = name === "links" && lastReport ? `/${lastReport}` : "";
+      link.href = `#${name}${id}`;
     }
-    for (const option of switchOptions.children) {
-      const name = option.dataset.section;
-      const id = ["analysis", "links"].includes(name) && lastReport ? `/${lastReport}` : "";
-      option.href = `#${name}${id}`;
-    }
-    syncReportCount();
+  } else {
+    switcherPinned = false;
   }
-  switchCurrent.setAttribute("aria-expanded", String(expanded));
+  switchFan.dataset.expanded = String(expanded);
+  switchToggle.setAttribute("aria-expanded", String(expanded));
   switchOptions.inert = !expanded;
 }
 
-function switcherContent(name) {
-  const [label, graphic] = pages[name];
-  const count = name === "reports" ? '<span class="switch-count" hidden></span>' : "";
-  const text = name === "links" || name === "cases" ? label.split(" ").join("<br>") : label;
-  return `<span class="switch-content">${icon(graphic)}<span class="switch-label">${text}</span></span>${count}`;
-}
-
-function syncReportCount(total) {
-  if (Number.isSafeInteger(total)) reportCount = total;
-  if (reportCount === undefined) return;
-  for (const badge of nav.querySelectorAll(".switch-count")) {
-    badge.textContent = reportCount > 99 ? "99+" : reportCount;
-    badge.title = `${reportCount} phản ánh`;
-    badge.parentElement.setAttribute("aria-label", `Report Hub, ${reportCount} phản ánh`);
-    badge.hidden = false;
-  }
+function syncReportCount(statusCounts) {
+  if (statusCounts) openReportCount = (statusCounts.received ?? 0) + (statusCounts.in_review ?? 0);
+  const count = openReportCount ?? 0;
+  const label = count ? `${count} phản ánh chưa xử lý xong` : "";
+  switchCount.textContent = count;
+  switchCount.title = label;
+  switchCount.hidden = !count || current.name !== "reports";
+  if (current.name === "reports" && count) switchHome.setAttribute("aria-label", `Report Hub, ${label}`);
+  else switchHome.removeAttribute("aria-label");
 }
 
 function navigation() {
-  if (switchCurrent.dataset.section !== current.name) {
-    if (switchOptions.contains(document.activeElement)) switchCurrent.focus();
+  if (nav.dataset.section !== current.name) {
+    if (switchOptions.contains(document.activeElement)) switchToggle.focus({ preventScroll: true });
     expandSwitcher(false);
-    switchCurrent.dataset.section = current.name;
-    switchCurrent.removeAttribute("aria-label");
-    switchCurrent.innerHTML = switcherContent(current.name);
-    const [label, graphic] = pages[current.name];
-    title.innerHTML = `<span class="page-icon">${icon(graphic)}</span><h1>${label}</h1>`;
+    nav.dataset.section = current.name;
+    const app = switchApps[current.name];
+    switchImage.src = app.image;
+    switchHome.textContent = app.label;
+    switchHome.href = `#${current.name}`;
+    switchHome.setAttribute("aria-current", "page");
+    switchToggle.setAttribute("aria-label", `Lối tắt vận hành · ${app.label}`);
+    for (const slot of shortcutSlots) {
+      const section = slot.section === current.name ? "reports" : slot.section;
+      const target = switchApps[section];
+      slot.link.dataset.section = section;
+      slot.link.href = `#${section}`;
+      slot.image.src = target.image;
+      slot.label.textContent = target.label;
+    }
+    const label = pages[current.name];
+    const heading = document.createElement("h1");
+    heading.textContent = label;
+    title.replaceChildren(heading);
     document.title = `${label} · FraudBridge AI`;
   }
   syncReportCount();
-  topActions.hidden = current.name !== "reports" || Boolean(current.id);
+  topActions.hidden = current.name !== "reports" || Boolean(current.id) || current.section === "analytics";
 }
 
 function inboxUrl() {
-  const params = new URLSearchParams({ limit: LIMIT, offset: hub.offset });
+  const params = new URLSearchParams({ limit: hub.mode === "work" ? WORK_LIMIT : BATCH_LIMIT, offset: hub.offset });
   for (const key of ["source", "priority"]) {
     if (hub[key]) params.set(key, hub[key]);
   }
-  if (hub.mode === "reports" && hub.status) params.set("status", hub.status);
+  if (hub.mode === "reports") {
+    params.set("sort", "newest");
+    if (hub.status) params.set("status", hub.status);
+  }
+  if (hub.mode === "work") params.set("scope", hub.scope);
   if (hub.mode === "work" && hub.review) params.set("review_only", "true");
   if (hub.duplicates) params.set("duplicates_only", "true");
   if (hub.q.trim()) {
@@ -187,6 +217,8 @@ async function loadHubListing(signal) {
     if (signal.aborted || hub.mode !== "work") throw error;
     hub.mode = "reports";
     hub.offset = 0;
+    current.section = undefined;
+    history.replaceState(null, "", "#reports");
     const reports = await api(inboxUrl(), { signal });
     if (!signal.aborted) showToast("Chưa tải được vụ việc. Đang hiển thị từng phản ánh.");
     return reports;
@@ -197,14 +229,16 @@ function render(content) {
   const sectionChanged = renderedPage && renderedPage !== current.name;
   clearPreviews();
   pane.innerHTML = content;
-  if (sectionChanged && !preferences.reduceMotion && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (sectionChanged && !reduceMotion && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     pane.getAnimations().forEach((animation) => animation.cancel());
     pane.animate([{ opacity: .86, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }],
       { duration: 175, easing: "ease-out" });
   }
   renderedPage = current.name;
   screen.setAttribute("aria-busy", "false");
-  if (current.name === "reports" && current.id) loadPreviews(current.id, navigationRequest.signal);
+  if ((current.name === "reports" || current.name === "analysis") && current.id && current.id !== "batch") {
+    loadPreviews(current.id, navigationRequest.signal);
+  }
 }
 
 function clearPreviews() {
@@ -233,6 +267,10 @@ function loadPreviews(reportId, signal, container = screen) {
 }
 
 async function renderPage(scroll = true) {
+  const sectionFocused = document.activeElement?.closest(".hub-sections a");
+  const railFocused = document.activeElement?.closest(".report-rail a");
+  const railScroll = pane.querySelector(".report-rail-list")?.scrollTop ?? 0;
+  const previous = current;
   navigationRequest?.abort();
   listRequest?.abort();
   chartRequest?.abort();
@@ -243,44 +281,72 @@ async function renderPage(scroll = true) {
   navigationRequest = new AbortController();
   const { signal } = navigationRequest;
   current = route();
-  const { name, id } = current;
+  const { name, id, section } = current;
+  if (name === "reports" && !id && section !== "analytics") {
+    const mode = section === "review" ? "work" : "reports";
+    if (hub.mode !== mode) hub.offset = 0;
+    hub.mode = mode;
+  }
   if (id && id !== "batch" && ["reports", "analysis", "links"].includes(name)) lastReport = id;
   screen.setAttribute("aria-busy", "true");
   pane.inert = true;
-  if (name !== "reports" && reportCount === undefined) {
-    api("/api/inbox/reports?limit=1", { signal }).then((data) => {
-      if (!signal.aborted) syncReportCount(data.total);
+  void watchIntake(signal);
+  if ((name !== "reports" || id) && openReportCount === undefined) {
+    api("/api/workspace/overview", { signal }).then((data) => {
+      if (!signal.aborted) syncReportCount(data.statuses);
     }).catch(() => {});
   }
   try {
     let content;
     if (name === "reports" && id) {
-      const [item, queue] = await Promise.all([api(reportUrl(id), { signal }),
-        api(`/api/inbox/reports?limit=${QUICK_REPORTS + 1}`, { signal }).catch(() => null)]);
+      const previousQueue = previous.name === "reports" && previous.id ? reportQueue
+        : previous.name === "reports" && !previous.section ? listing?.items : null;
+      const queueRequest = previousQueue?.some((entry) => entry.id === id)
+        ? previousQueue
+        : api(`/api/inbox/reports?sort=newest&limit=${QUICK_REPORTS + 1}`, { signal })
+          .then((result) => result.items).catch(() => []);
+      const [item, queue] = await Promise.all([api(reportUrl(id), { signal }), queueRequest]);
       if (signal.aborted) return;
       report = item;
-      syncReportCount(queue?.total);
-      const others = queue?.items.filter((item) => item.id !== report.id).slice(0, QUICK_REPORTS) || [];
-      content = sourceView(report, others);
+      reportQueue = queue.some((entry) => entry.id === id) ? queue.map((entry) => entry.id === id ? item : entry)
+        : [item, ...queue.slice(0, QUICK_REPORTS)];
+      content = sourceView(report, reportQueue, hub.mode === "work" ? "#reports/review" : "#reports");
+    } else if (name === "reports" && section === "analytics") {
+      const stats = await api(`/api/workspace/overview?days=${hub.days}`, { signal });
+      if (signal.aborted) return;
+      overview = stats;
+      syncReportCount(stats.statuses);
+      content = intakeAnalyticsView(stats, hub.days);
     } else if (name === "reports") {
       const stats = api(`/api/workspace/overview?days=${hub.days}`, { signal }).catch(() => null);
       const data = await Promise.all([stats, loadHubListing(signal)]);
       if (signal.aborted) return;
       [overview, listing] = data;
-      syncReportCount(overview ? Object.values(overview.statuses).reduce((total, count) => total + count, 0) : undefined);
+      syncReportCount(overview?.statuses);
       content = hubView(overview, listing, hub);
-    } else if (name === "settings") {
-      content = settingsView(preferences);
-    } else if ((name === "analysis" || name === "links") && !id) {
+    } else if (name === "analysis" && !id) {
+      const offset = ((current.resultsPage ?? 1) - 1) * BATCH_LIMIT;
+      const results = await api(`/api/inbox/reports?analyzed_only=true&sort=newest&limit=${BATCH_LIMIT}&offset=${offset}`, { signal });
+      if (signal.aborted) return;
+      if (offset && !results.items.length) {
+        location.replace("#analysis");
+        return;
+      }
+      content = analysisHistory(results, batchIds.length > 0);
+    } else if (name === "links" && !id) {
       const items = await api("/api/inbox/reports?limit=30", { signal });
-      content = reportPicker(items.items, name);
+      content = reportPicker(items.items);
     } else if (name === "analysis" && id === "batch") {
       batch = await api(batchStatusUrl(), { signal });
       content = batchView(batch);
     } else if (name === "analysis") {
-      const item = await api(reportUrl(id), { signal });
+      const [item, history] = await Promise.all([
+        api(reportUrl(id), { signal }),
+        api(`${reportUrl(id)}/history`, { signal }).catch(() => null),
+      ]);
       if (signal.aborted) return;
       report = item;
+      reportHistory = history;
       if (pendingAnalysis === id) {
         pendingAnalysis = "";
         if (report.status !== "resolved" && !report.analysis && !report.analysis_state) {
@@ -294,7 +360,7 @@ async function renderPage(scroll = true) {
           }
         }
       }
-      content = analysisView(report, highlighting, current.fromBatch);
+      content = analysisView(report, reportHistory, current.fromBatch, current.resultsPage);
     } else if (name === "links") {
       const data = await Promise.all([api(reportUrl(id), { signal }), api(`${reportUrl(id)}/graph`, { signal })]);
       if (signal.aborted) return;
@@ -320,12 +386,22 @@ async function renderPage(scroll = true) {
       navigation();
       closeLinkReport();
       render(content);
+      pane.inert = false;
+      if (sectionFocused) pane.querySelector('.hub-sections [aria-current="page"]')?.focus({ preventScroll: true });
       if (scroll && (window.scrollY || window.scrollX)) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-      if (name === "reports" && !id) {
+      const rail = pane.querySelector(".report-rail-list");
+      if (rail) {
+        rail.scrollTop = railScroll;
+        const active = rail.querySelector('[aria-current="page"]');
+        const row = active.getBoundingClientRect();
+        const bounds = rail.getBoundingClientRect();
+        if (row.top < bounds.top) rail.scrollTop += row.top - bounds.top;
+        else if (row.bottom > bounds.bottom) rail.scrollTop += row.bottom - bounds.bottom;
+        if (railFocused) active.focus({ preventScroll: true });
+      }
+      if (name === "reports" && !id && section !== "analytics") {
         syncBatchSelection();
         watchWork();
-        showNewIntake();
-        watchIntake(signal);
       }
       if (name === "analysis" && id === "batch") watchBatch(signal);
       else if (name === "analysis" && id) watchAnalysis(id, signal);
@@ -340,19 +416,15 @@ async function renderPage(scroll = true) {
   }
 }
 
-function watchWork() {
+function watchWork(immediate = false) {
   clearTimeout(activityTimer);
-  if (hub.mode !== "work" || !listing.pending_analysis) return;
+  if (!intakeRefreshPending && (hub.mode !== "work" || !listing.pending_analysis)) return;
   activityTimer = setTimeout(() => {
-    if (dialog.open || document.querySelector("#report-list")?.contains(document.activeElement)) watchWork();
+    const interaction = pane.inert || dialog.open || hubPopover.matches(":popover-open")
+      || document.activeElement?.closest("#report-list .work-item, #report-list [data-report-id], #report-list .pager");
+    if (document.hidden || interaction) watchWork();
     else refreshList(true);
-  }, 1800);
-}
-
-function showNewIntake() {
-  const notice = document.querySelector("#customer-intake");
-  notice.hidden = !newIntakeReport;
-  notice.querySelector("a").href = newIntakeReport ? `#reports/${newIntakeReport}` : "#reports";
+  }, immediate ? 0 : 2200);
 }
 
 async function watchIntake(signal) {
@@ -361,12 +433,15 @@ async function watchIntake(signal) {
     if (!document.hidden) {
       const incoming = await api("/api/workspace/customer-intake", { signal });
       if (signal.aborted) return;
-      if (lastIntake !== undefined && incoming.event_id > lastIntake) {
-        newIntakeReport = incoming.report_id;
-        showNewIntake();
-        await refreshChart();
-      }
+      const previous = lastIntake;
       lastIntake = incoming.event_id;
+      if (previous !== undefined && lastIntake > previous) {
+        intakeRefreshPending = true;
+        if (!pane.inert && current.name === "reports" && !current.id && current.section !== "analytics") {
+          watchWork(true);
+        }
+        await refreshChart(true);
+      }
     }
   } catch (error) {
     if (signal.aborted) return;
@@ -377,8 +452,12 @@ async function watchIntake(signal) {
 function syncBatchSelection() {
   const bar = document.querySelector("#selection-bar");
   if (!bar) return;
-  bar.hidden = hub.mode !== "reports" || hub.view !== "table";
-  const available = [...document.querySelectorAll("[data-select-report]")].filter((input) => !input.disabled);
+  const available = [...document.querySelectorAll("[data-select-report]:enabled")];
+  for (const item of listing.items) {
+    if (item.status === "resolved") hub.selected.delete(item.id);
+  }
+  const count = hub.selected.size;
+  bar.hidden = hub.mode !== "reports" || hub.view !== "table" || (!listing.items.length && !count);
   for (const input of available) input.checked = hub.selected.has(input.dataset.selectReport);
   const page = document.querySelector("#select-report-page");
   if (page) {
@@ -387,13 +466,11 @@ function syncBatchSelection() {
     page.indeterminate = checked > 0 && checked < available.length;
     page.disabled = available.length === 0;
   }
-  for (const item of listing.items) {
-    if (item.status === "resolved") hub.selected.delete(item.id);
-  }
-  const count = hub.selected.size;
-  bar.querySelector("#selection-count").textContent = count ? `Đã chọn ${count} phản ánh` : "";
+  const selectionCount = bar.querySelector("#selection-count");
+  selectionCount.hidden = !count;
+  selectionCount.textContent = count ? `${count}/${BATCH_LIMIT} đã chọn` : "";
   bar.querySelector('[data-action="clear-selection"]').hidden = !count;
-  bar.querySelector('[data-action="analyze-selected"]').disabled = !count;
+  bar.querySelector('[data-action="analyze-selected"]').disabled = !count || submittingBatch;
 }
 
 function selectReports(inputs, checked) {
@@ -452,7 +529,7 @@ function watchAnalysis(id, signal) {
       if (report.analysis_state !== job.state) {
         report.analysis_state = job.state;
         const notice = document.querySelector(".analysis-progress");
-        if (notice) notice.textContent = job.state === "running" ? "Đang đọc lời kể và ảnh" : "Đang chờ phân tích";
+        notice?.setAttribute("aria-label", job.state === "running" ? "Đang phân tích" : "Đang chờ phân tích");
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -468,17 +545,21 @@ async function refreshList(quiet = false) {
   listRequest?.abort();
   listRequest = new AbortController();
   const { signal } = listRequest;
+  const intakeVersion = lastIntake;
   if (!quiet) target.setAttribute("aria-busy", "true");
   try {
     const data = await api(inboxUrl(), { signal });
     if (signal.aborted) return;
     if (!data.items.length && hub.offset > 0) {
-      hub.offset = Math.max(0, Math.floor((data.total - 1) / LIMIT) * LIMIT);
+      hub.offset = Math.max(0, Math.floor((data.total - 1) / data.limit) * data.limit);
       await refreshList(quiet);
       return;
     }
     listing = data;
-    target.innerHTML = hub.mode === "work" ? workList(listing) : reportList(listing, hub.view, hub.selected);
+    intakeRefreshPending = lastIntake !== intakeVersion;
+    const focusedScope = document.activeElement?.closest(".triage-filter")?.dataset.id;
+    target.innerHTML = hub.mode === "work" ? workList(listing, hub.scope) : reportList(listing, hub.view, hub.selected);
+    if (focusedScope) target.querySelector(`.triage-filter[data-id="${focusedScope}"]`)?.focus({ preventScroll: true });
     syncBatchSelection();
   } catch (error) {
     if (!signal.aborted && !quiet) showToast(error.message, true);
@@ -490,7 +571,7 @@ async function refreshList(quiet = false) {
   }
 }
 
-async function refreshChart() {
+async function refreshChart(quiet = false) {
   chartRequest?.abort();
   chartRequest = new AbortController();
   const { signal } = chartRequest;
@@ -498,7 +579,7 @@ async function refreshChart() {
     const data = await api(`/api/workspace/overview?days=${hub.days}`, { signal });
     if (signal.aborted) return;
     overview = data;
-    syncReportCount(Object.values(data.statuses).reduce((total, count) => total + count, 0));
+    syncReportCount(data.statuses);
     const holdingPeriod = document.activeElement?.id === "period";
     const chart = document.querySelector("#overview");
     if (chart) {
@@ -509,7 +590,7 @@ async function refreshChart() {
     if (tabs) tabs.innerHTML = statusTabs(data, hub.status);
     if (holdingPeriod) document.querySelector("#period").focus({ preventScroll: true });
   } catch (error) {
-    if (!signal.aborted) showToast(error.message, true);
+    if (!signal.aborted && !quiet) showToast(error.message, true);
   }
 }
 
@@ -539,6 +620,16 @@ function positionHubPopover() {
   const right = Math.min(width - button.right, width - Math.min(460, width - 16) - 8);
   hubPopover.style.setProperty("--popover-top", `${Math.max(8, button.bottom + 8)}px`);
   hubPopover.style.setProperty("--popover-right", `${Math.max(8, right)}px`);
+}
+
+function positionHelpNote(trigger) {
+  const note = document.getElementById(trigger.getAttribute("popovertarget"));
+  const anchor = trigger.getBoundingClientRect();
+  const width = Math.min(352, document.documentElement.clientWidth - 24);
+  const maxLeft = document.documentElement.clientWidth - width - 12;
+  note.style.width = `${width}px`;
+  note.style.left = `${Math.max(12, Math.min(anchor.left, maxLeft))}px`;
+  note.style.top = `${anchor.bottom + 8}px`;
 }
 
 function showHubPopover(label, body, kind, anchor = hubAnchor) {
@@ -578,7 +669,7 @@ function searchPopover(mode = "queue", anchor) {
 
 function sendReport(anchor) {
   formKey = crypto.randomUUID();
-  showHubPopover("Gửi phản ánh", `<form class="form" data-form="send-report">
+  showHubPopover("Nhập phản ánh", `<form class="form" data-form="send-report">
     <label class="field">Kênh gửi<select class="select" name="source" id="intake-source">${Object.entries(sources).map(
       ([key, [label]]) => `<option value="${key}">${label}</option>`,
     ).join("")}</select></label>
@@ -614,7 +705,7 @@ function showTracking(item, sent = false) {
         ${formActions("Gửi ảnh")}
       </form>` : `<div class="dialog-actions">
         ${action("Sao chép mã", "copy-code", "copy")}
-        ${sent && item.id ? action("Mở phản ánh", "open-report", "file", "accent", item.id) : action("Xong", "close-dialog", "check", "accent")}
+        ${sent && item.id ? action("Mở phản ánh", "open-report", "file", "momo", item.id) : action("Xong", "close-dialog", "check", "momo")}
         </div>`}`, "tracking");
 }
 
@@ -673,21 +764,13 @@ function openWorkItem(id) {
   openDialog(item.kind === "duplicate" ? "Kiểm tra các bản gửi lại" : "Rà soát cụm phản ánh", workGroup(item), "work-dialog");
 }
 
-async function setMode(mode) {
-  if (hub.mode === mode) return;
-  hub.mode = mode;
-  hub.offset = 0;
-  await renderPage(false);
-  document.querySelector(`.queue-modes [aria-pressed="true"]`)?.focus();
-}
-
 async function openEvidence(id, owner = report.id, item = null) {
   const page = current;
   const blob = await api(`${reportUrl(owner)}/evidence/${id}`, { blob: true });
   if (current !== page) return;
   const url = URL.createObjectURL(blob);
   const verify = item && !item.verified && report.status !== "resolved"
-    ? action("Xác nhận đúng trên ảnh", "verify-image", "check", "accent", item.id) : "";
+    ? action("Xác nhận đúng trên ảnh", "verify-image", "check", "momo", item.id) : "";
   openDialog("Ảnh bằng chứng", `<img class="evidence-image" src="${url}" alt="Ảnh bằng chứng gốc">
     ${item ? `<blockquote class="evidence-quote">${esc(item.quote)}</blockquote>` : ""}
     ${verify ? `<div class="dialog-actions">${verify}</div>` : ""}`, "evidence-dialog");
@@ -704,9 +787,7 @@ async function focusEntity(id) {
     await openEvidence(item.attachment_id, report.id, item);
     return;
   }
-  highlighting = true;
-  document.querySelector("#highlight").checked = true;
-  document.querySelector("#report-text").innerHTML = reportText(report, true);
+  document.querySelector(".report-source mark.active")?.classList.remove("active");
   const mark = document.getElementById(`anchor-${id}`);
   if (mark) {
     mark.classList.add("active");
@@ -765,7 +846,12 @@ function openResolution(kind, item, eligible) {
       ${single ? '<option value="" disabled selected>Chọn kết luận</option>' : ""}
       <option value="inconclusive">Chưa đủ căn cứ</option><option value="no_fraud">Không phát hiện gian lận</option>
       <option value="confirmed_fraud">Xác nhận gian lận</option></select></label>
-    <label class="field">Nội dung xử lý<textarea name="resolution" required maxlength="2000"></textarea></label>
+    <label class="field">Nội dung xử lý nội bộ<textarea name="resolution" required maxlength="2000"></textarea></label>
+    <details>
+      <summary>Gửi phản hồi cho khách</summary>
+      <label class="field">${single ? "Lời nhắn hiển thị khi tra cứu" : "Lời nhắn chung cho khách trong hồ sơ"}
+        <textarea name="customer_response" maxlength="2000"></textarea></label>
+    </details>
     ${eligible.length ? `<fieldset class="choice-list" id="blacklist-choices" hidden disabled>
       <legend>Thêm vào danh sách theo dõi</legend>${eligible.map(({ id, value, issuer }) =>
         `<label class="check-choice"><input type="checkbox" name="blacklist_entity_ids" value="${esc(id)}">
@@ -778,11 +864,13 @@ async function saveResolution(url, data, message) {
   await api(url, {
     method: "POST", json: {
       outcome: data.get("outcome"), resolution: data.get("resolution").trim(),
+      customer_response: data.get("customer_response").trim() || undefined,
       blacklist_entity_ids: data.getAll("blacklist_entity_ids"),
     },
   });
   dialog.close();
   showToast(message);
+  openReportCount = undefined;
   await renderPage(false);
 }
 
@@ -819,12 +907,21 @@ const actions = {
   "start-analysis": (id) => { pendingAnalysis = id; location.hash = `analysis/${id}`; },
   "clear-selection": () => { hub.selected.clear(); syncBatchSelection(); },
   "analyze-selected": async () => {
+    if (submittingBatch || !hub.selected.size) return;
+    const page = current;
     const ids = [...hub.selected];
-    await api(batchUrl, { method: "POST", json: { report_ids: ids } });
-    batchIds = ids;
-    sessionStorage.setItem(BATCH_KEY, ids.join(","));
-    for (const id of ids) hub.selected.delete(id);
-    location.hash = "analysis/batch";
+    submittingBatch = true;
+    syncBatchSelection();
+    try {
+      await api(batchUrl, { method: "POST", json: { report_ids: ids } });
+      batchIds = ids;
+      sessionStorage.setItem(BATCH_KEY, ids.join(","));
+      for (const id of ids) hub.selected.delete(id);
+      if (current === page) location.hash = "analysis/batch";
+    } finally {
+      submittingBatch = false;
+      syncBatchSelection();
+    }
   },
   "retry-batch": async () => {
     const ids = batch.items.filter(({ state }) => state === "failed").map(({ id }) => id);
@@ -832,8 +929,11 @@ const actions = {
     await api(batchUrl, { method: "POST", json: { report_ids: ids } });
     if (route().id === "batch") await renderPage(false);
   },
-  "view-work": () => setMode("work"),
-  "view-reports": () => setMode("reports"),
+  "work-scope": (scope) => {
+    hub.scope = scope;
+    hub.offset = 0;
+    return refreshList();
+  },
   "open-work": openWorkItem,
   "split-work": async (value) => {
     const [work_id, report_id] = value.split("/");
@@ -857,7 +957,7 @@ const actions = {
     hub.source = hub.priority = "";
     hub.duplicates = hub.review = false;
     document.querySelector("#source-filter").value = "";
-    document.querySelector("#priority-filter").value = "";
+    document.querySelector('input[name="priority-filter"][value=""]').checked = true;
     document.querySelector("#duplicate-filter").checked = false;
     document.querySelector("#review-filter").checked = false;
     changePage();
@@ -871,8 +971,8 @@ const actions = {
   },
   table: () => setView("table"),
   cards: () => setView("cards"),
-  previous: () => { hub.offset = Math.max(0, hub.offset - LIMIT); refreshList(); },
-  next: () => { hub.offset += LIMIT; refreshList(); },
+  previous: () => { hub.offset = Math.max(0, hub.offset - listing.limit); refreshList(); },
+  next: () => { hub.offset += listing.limit; refreshList(); },
   entity: focusEntity,
   "open-image": (id) => openEvidence(id),
   "proof-image": (value) => {
@@ -900,7 +1000,7 @@ const actions = {
     const job = await api(`${reportUrl(id)}/analysis-job`, { method: "POST", signal });
     if (signal.aborted) return;
     report.analysis_state = job.state;
-    render(analysisView(report, highlighting, current.fromBatch));
+    render(analysisView(report, reportHistory, current.fromBatch, current.resultsPage));
     watchAnalysis(id, signal);
   },
   "find-similar": async (_, button) => {
@@ -945,6 +1045,7 @@ const actions = {
 
 function setView(view) {
   hub.view = view;
+  localStorage.setItem("fraudbridge-queue-view", view);
   for (const button of document.querySelectorAll(".view-toggle button")) {
     button.setAttribute("aria-pressed", String(button.dataset.action === view));
   }
@@ -953,7 +1054,8 @@ function setView(view) {
 }
 
 document.addEventListener("click", async (event) => {
-  if (event.target.closest("#customer-intake a")) newIntakeReport = undefined;
+  const help = event.target.closest(".help-trigger");
+  if (help) positionHelpNote(help);
   const button = event.target.closest("[data-action]");
   if (!event.target.closest("a, button, input, select, textarea")) {
     const row = event.target.closest("[data-report-id]");
@@ -976,18 +1078,9 @@ document.addEventListener("click", async (event) => {
 });
 
 document.addEventListener("change", (event) => {
-  const { id, value, checked } = event.target;
+  const { id, name, value, checked } = event.target;
   if (id === "select-report-page") selectReports(document.querySelectorAll("[data-select-report]:enabled"), checked);
   if (event.target.dataset.selectReport) selectReports([event.target], checked);
-  if (id === "default-queue-view") {
-    preferences.queueView = hub.view = value;
-    localStorage.setItem("fraudbridge-queue-view", value);
-  }
-  if (id === "reduce-motion") {
-    preferences.reduceMotion = checked;
-    localStorage.setItem("fraudbridge-reduce-motion", String(checked));
-    document.documentElement.classList.toggle("reduce-motion", checked);
-  }
   if (id === "connection-selector") changeSelection(value);
   if (id === "intake-source") {
     const importer = value !== "in_app";
@@ -999,12 +1092,8 @@ document.addEventListener("change", (event) => {
     if (choices) choices.hidden = choices.disabled = value !== "confirmed_fraud";
   }
   if (id === "period") { hub.days = Number(value); refreshChart(); }
-  if (id === "highlight") {
-    highlighting = checked;
-    document.querySelector("#report-text").innerHTML = reportText(report, highlighting);
-  }
   if (id === "source-filter") { hub.source = value; changePage(); }
-  if (id === "priority-filter") { hub.priority = value; changePage(); }
+  if (name === "priority-filter" && checked) { hub.priority = value; changePage(); }
   if (id === "duplicate-filter") { hub.duplicates = checked; changePage(); }
   if (id === "review-filter") { hub.review = checked; changePage(); }
 });
@@ -1012,6 +1101,7 @@ document.addEventListener("change", (event) => {
 document.addEventListener("input", (event) => {
   if (event.target.id !== "report-search") return;
   hub.q = event.target.value;
+  if (hub.q.trim() && hub.mode === "work") hub.scope = "all";
   syncHubTriggers();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(changePage, 200);
@@ -1034,6 +1124,7 @@ const forms = {
   },
   "search-queue": (data) => {
     hub.q = data.get("query");
+    if (hub.q.trim() && hub.mode === "work") hub.scope = "all";
     syncHubTriggers();
     changePage();
     hubPopover.hidePopover();
@@ -1157,11 +1248,28 @@ document.querySelector(".skip-link").addEventListener("click", (event) => {
   event.preventDefault();
   document.querySelector("#workspace-content").focus();
 });
-switchCurrent.addEventListener("click", () => expandSwitcher(switchOptions.inert));
+switchToggle.addEventListener("click", () => {
+  switcherPinned = !switcherPinned;
+  expandSwitcher(switcherPinned);
+});
+switchToggle.closest(".switch-home").addEventListener("pointerenter", (event) => {
+  if (event.pointerType === "mouse") expandSwitcher(true);
+});
+switchFan.addEventListener("pointerenter", () => clearTimeout(switcherCloseTimer));
+switchFan.addEventListener("pointerleave", (event) => {
+  if (event.pointerType !== "mouse" || switcherPinned || switchOptions.inert) return;
+  switcherCloseTimer = setTimeout(() => {
+    if (!switchOptions.contains(document.activeElement)) expandSwitcher(false);
+  }, 150);
+});
+switchFan.addEventListener("focusout", (event) => {
+  if (!switchFan.contains(event.relatedTarget)) expandSwitcher(false);
+});
+switchHome.addEventListener("click", () => expandSwitcher(false));
 switchOptions.addEventListener("click", (event) => {
-  if (event.target.closest(".switch-option") && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+  if (event.target.closest("a") && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    switchToggle.focus({ preventScroll: true });
     expandSwitcher(false);
-    switchCurrent.focus({ preventScroll: true });
   }
 });
 document.addEventListener("click", (event) => {
@@ -1180,9 +1288,9 @@ document.addEventListener("keydown", (event) => {
       if (focused) options.querySelector("summary").focus();
     }
   }
-  if (event.key === "Escape" && !switchOptions.inert) {
+  if (event.key === "Escape" && !dialog.open && !switchOptions.inert) {
+    if (switchFan.contains(document.activeElement)) switchToggle.focus({ preventScroll: true });
     expandSwitcher(false);
-    switchCurrent.focus();
   }
 });
 dialog.addEventListener("close", () => { if (!dialog.open) revokeImage(); });
@@ -1193,8 +1301,5 @@ window.addEventListener("resize", () => {
 window.addEventListener("scroll", () => {
   if (hubPopover.matches(":popover-open")) positionHubPopover();
 }, { passive: true });
-screen.addEventListener("toggle", (event) => {
-  if (event.target.id === "metrics-panel") hub.metricsOpen = event.target.open;
-}, true);
 window.addEventListener("hashchange", () => renderPage());
 renderPage();

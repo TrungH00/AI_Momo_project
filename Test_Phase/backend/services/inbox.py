@@ -43,6 +43,7 @@ def get_report(connection: sqlite3.Connection, report_id: str, *, writable: bool
 def inbox(
     connection: sqlite3.Connection, high_amount: int, *, report_id=None, case_id=None,
     source=None, status=None, priority=None, duplicates_only=False, q=None, limit=50, offset=0,
+    newest_first=False, analyzed_only=False,
 ) -> tuple[list[dict], int]:
     where = []
     parameters = {"high_amount": high_amount, "limit": limit, "offset": offset}
@@ -53,6 +54,8 @@ def inbox(
             parameters[field] = value
     if duplicates_only:
         where.append("possible_duplicate = 1")
+    if analyzed_only:
+        where.append("analysis_json IS NOT NULL")
     if q:
         where.append("""(
             instr(casefold(description), casefold(:q)) > 0
@@ -63,9 +66,9 @@ def inbox(
         parameters["q"] = q
     filters = " WHERE " + " AND ".join(where) if where else ""
     total = connection.execute(RISK_QUERY + "SELECT count(*) FROM ranked" + filters, parameters).fetchone()[0]
+    ordering = "created_at DESC, id" if newest_first else "risk_score DESC, created_at DESC, id"
     records = connection.execute(
-        RISK_QUERY + "SELECT * FROM ranked" + filters
-        + " ORDER BY risk_score DESC, created_at DESC, id LIMIT :limit OFFSET :offset",
+        RISK_QUERY + "SELECT * FROM ranked" + filters + f" ORDER BY {ordering} LIMIT :limit OFFSET :offset",
         parameters,
     )
     items = []

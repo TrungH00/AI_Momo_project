@@ -1,0 +1,299 @@
+.app-layout {
+  --sidebar-width: 14rem;
+
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  min-block-size: 100dvh;
+}
+
+.skip-link {
+  position: fixed;
+  z-index: 2;
+  inset-block-start: var(--space-3);
+  inset-inline-start: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-white);
+  color: var(--color-text);
+  transform: translateY(calc(-100% - var(--space-6)));
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.sidebar {
+  position: sticky;
+  inset-block-start: 0;
+  display: flex;
+  flex-direction: column;
+  block-size: 100dvh;
+  overflow-y: auto;
+  padding: var(--space-5) var(--space-3);
+  border-inline-end: var(--border-width) solid var(--color-sidebar-border);
+  background: var(--color-sidebar);
+  color: var(--color-text);
+}
+
+.sidebar__header {
+  display: grid;
+  justify-items: center;
+  padding-block-end: var(--space-4);
+  border-block-end: var(--border-width) solid var(--color-sidebar-border);
+}
+
+.brand {
+  display: block;
+  inline-size: min(100%, 11.75rem);
+  border-radius: var(--radius-control);
+}
+
+.brand img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+}
+
+.workspace-nav {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  margin-block-start: var(--space-4);
+}
+
+.workspace-nav__fan {
+  --hub-height: 7.375rem;
+  --fan-height: 13.5rem;
+  --fan-duration: calc(var(--motion-fast) * 1.6);
+
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  inline-size: min(100%, 12.5rem);
+  block-size: var(--fan-height);
+}
+
+.workspace-nav__hub {
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 0.125rem;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-sidebar);
+  color: var(--color-sidebar-text);
+  font-size: 0.75rem;
+  font-weight: var(--weight-medium);
+  line-height: 1.25;
+  text-decoration: none;
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+
+.workspace-nav__hub:hover,
+.workspace-nav__hub:focus-visible {
+  background: var(--color-sidebar-hover);
+  color: var(--color-text);
+}
+
+.workspace-nav__hub[data-current-module='true'] {
+  font-weight: var(--weight-bold);
+}
+
+.workspace-nav__folder {
+  position: relative;
+  display: block;
+  inline-size: 5rem;
+  block-size: 4.125rem;
+}
+
+.workspace-nav__folder img,
+.workspace-nav__shortcut img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+
+.workspace-nav__badge {
+  position: absolute;
+  inset-block-start: 0.125rem;
+  inset-inline-end: 0.125rem;
+  justify-content: center;
+  min-inline-size: 1.125rem;
+  min-block-size: 1.125rem;
+  padding: 0 var(--space-1);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.workspace-nav__toggle {
+  --button-text: var(--color-sidebar-text);
+  --button-hover: var(--color-sidebar-hover);
+  --button-active: var(--color-sidebar-border);
+
+  z-index: 1;
+  inline-size: var(--control-height);
+  min-block-size: 1.75rem;
+  padding: 0;
+}
+
+.workspace-nav__toggle svg {
+  transition: rotate var(--motion-fast) ease;
+}
+
+.workspace-nav__toggle[aria-expanded='true'] svg {
+  rotate: 180deg;
+}
+
+.workspace-nav__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workspace-nav__item {
+  --shortcut-offset: 0rem;
+  --shortcut-top: 8.875rem;
+  --shortcut-delay: calc(var(--motion-fast) / 5);
+
+  position: absolute;
+  inset-block-start: var(--shortcut-top);
+  inset-inline-start: calc(50% + var(--shortcut-offset));
+  visibility: hidden;
+  inline-size: 3.625rem;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(calc(-50% - var(--shortcut-offset)), calc(1rem - var(--shortcut-top))) scale(0.3);
+  transition:
+    transform var(--fan-duration) cubic-bezier(0.2, 0.75, 0.25, 1),
+    opacity var(--fan-duration) ease,
+    visibility 0s var(--fan-duration);
+}
+
+.workspace-nav__item:first-child {
+  --shortcut-offset: -4.125rem;
+  --shortcut-top: 6.125rem;
+  --shortcut-delay: 0ms;
+}
+
+.workspace-nav__item:last-child {
+  --shortcut-offset: 4.125rem;
+  --shortcut-top: 6.125rem;
+  --shortcut-delay: calc(var(--motion-fast) / 2.5);
+}
+
+.workspace-nav__fan[data-expanded='true'] .workspace-nav__item {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) scale(1);
+  transition-delay: var(--shortcut-delay), var(--shortcut-delay), 0s;
+}
+
+.workspace-nav__shortcut {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  padding-block: 0.125rem;
+  border-radius: var(--radius-control);
+  color: var(--color-sidebar-text);
+  font-size: 0.6875rem;
+  font-weight: var(--weight-medium);
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+}
+
+.workspace-nav__shortcut-icon {
+  display: block;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  padding: var(--space-1);
+  border-radius: var(--radius-control);
+  background: #e5e7eb;
+}
+
+.workspace-nav__shortcut:hover,
+.workspace-nav__shortcut:focus-visible {
+  color: var(--color-text);
+}
+
+.workspace-nav__shortcut[aria-current='page'] .workspace-nav__shortcut-icon {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.workspace-nav__settings {
+  margin-block-start: auto;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  color: var(--color-sidebar-text);
+  font-size: var(--font-sm);
+  text-decoration: none;
+}
+
+.workspace-nav__settings:hover {
+  background: var(--color-sidebar-hover);
+  color: var(--color-text);
+}
+
+.workspace-nav__settings[aria-current='page'] {
+  color: var(--color-accent);
+}
+
+.main-content:focus-visible {
+  outline-offset: -3px;
+}
+
+.main-content__inner {
+  max-inline-size: var(--content-width);
+  margin-inline: auto;
+  padding: var(--space-12) clamp(var(--space-5), 4vw, var(--space-12));
+}
+
+@media (max-width: 48rem) {
+  .app-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .sidebar {
+    position: static;
+    block-size: auto;
+    overflow: visible;
+    border-inline-end: 0;
+    border-block-end: var(--border-width) solid var(--color-sidebar-border);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .sidebar__header {
+    padding-block-end: var(--space-2);
+  }
+
+  .workspace-nav {
+    margin-block-start: var(--space-2);
+  }
+
+  .workspace-nav__fan {
+    block-size: var(--hub-height);
+    transition: block-size var(--fan-duration) ease;
+  }
+
+  .workspace-nav__fan[data-expanded='true'] {
+    block-size: var(--fan-height);
+  }
+
+  .workspace-nav__settings {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-end: 0;
+  }
+
+  .main-content__inner {
+    padding-block: var(--space-8);
+  }
+}

@@ -7,19 +7,44 @@
   <title>FraudBridge AI</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/BeVietnamPro-Regular.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/styles.css">
-  <script type="module" src="/app.js"></script>
+  <link rel="stylesheet" href="/styles.css?v=19">
+  <script type="module">
+    import("/app.js?v=18").catch((error) => {
+      console.error("FraudBridge failed to start.", error);
+      document.querySelector("#workspace-starting").hidden = true;
+      document.querySelector("#workspace-start-error").hidden = false;
+      document.querySelector("#screen").setAttribute("aria-busy", "false");
+    });
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#workspace-content">Đến nội dung</a>
   <aside class="sidebar">
     <a class="brand" href="#reports" aria-label="FraudBridge AI, Report Hub">
-      <img src="/favicon.svg" alt="" width="34" height="34">
-      <span>FraudBridge<span class="brand-ai"> AI</span></span>
+      <img src="/workspace-assets/Logo.png" alt="FraudBridge AI" width="752" height="198">
     </a>
     <nav id="navigation" class="navigation" aria-label="Chuyển mục">
-      <button type="button" id="switch-current" class="switch-current" aria-expanded="false" aria-controls="switch-options"></button>
-      <div id="switch-options" class="switch-options" inert></div>
+      <div id="switch-fan" class="switch-fan" data-expanded="false">
+        <div class="switch-home">
+          <button type="button" id="switch-toggle" class="switch-folder" aria-label="Lối tắt vận hành"
+            aria-expanded="false" aria-controls="switch-options">
+            <img src="/workspace-assets/report-hub-icon-transparent.png" alt="">
+            <span class="switch-count" aria-hidden="true" hidden></span>
+          </button>
+          <a id="switch-home" href="#reports">Report Hub</a>
+        </div>
+        <ul id="switch-options" class="switch-options" inert>
+          <li class="switch-option switch-option--analysis">
+            <a data-section="analysis" href="#analysis"><span class="switch-icon"><img src="/workspace-assets/AI_Analysis_logo.png" alt=""></span><span class="switch-label">AI Analysis</span></a>
+          </li>
+          <li class="switch-option switch-option--cases">
+            <a data-section="cases" href="#cases"><span class="switch-icon"><img src="/workspace-assets/Case_logo.png" alt=""></span><span class="switch-label">Case</span></a>
+          </li>
+          <li class="switch-option switch-option--links">
+            <a data-section="links" href="#links"><span class="switch-icon"><img src="/workspace-assets/link-intelligence-icon-transparent.png" alt=""></span><span class="switch-label">Link Intelligence</span></a>
+          </li>
+        </ul>
+      </div>
     </nav>
     <div class="sidebar-footer">
       <span class="avatar" aria-hidden="true">FB</span>
@@ -31,7 +56,15 @@
       <div id="screen-title" class="screen-title"></div>
       <div id="screen-actions" class="top-actions" hidden></div>
     </header>
-    <div id="screen" class="screen" aria-busy="true"><div class="screen-pane"></div></div>
+    <div id="screen" class="screen" aria-busy="true">
+      <div class="screen-pane">
+        <p id="workspace-starting" class="section-note" role="status">Đang mở FraudBridge…</p>
+        <section id="workspace-start-error" class="panel error-state" hidden>
+          <strong role="alert">Chưa mở được giao diện FraudBridge.</strong>
+          <a class="button" href="/?reload=1">Tải lại</a>
+        </section>
+      </div>
+    </div>
   </main>
   <section id="hub-popover" class="hub-popover" popover="auto" aria-labelledby="hub-popover-title"></section>
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>

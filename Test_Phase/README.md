@@ -4,7 +4,7 @@
 
 Nhóm mình xây FraudBridge để gom phản ánh nghi gian lận từ nhiều kênh vào một hàng chờ. Khách gửi lời kể và có thể đính kèm thông tin giao dịch, ảnh bằng chứng. Mã tra cứu giúp khách biết phản ánh đang ở bước nào và gửi thêm ảnh khi MoMo yêu cầu.
 
-**Report Hub** có hai cách xem. **Theo vụ việc** gom bản gửi lại cùng nguồn và gợi ý cụm có cùng bằng chứng. Nhân viên xem nguồn, tách phản ánh hoặc duyệt gom vào hồ sơ. Trong **Từng phản ánh → Dạng bảng**, có thể chọn tối đa 20 phản ánh rồi bấm **AI Analytics**. Màn hình phân tích hiển thị trạng thái từng mục và các liên kết đã ghi nhận giữa những mục đã chọn.
+**Report Hub** mở **Hộp thư**, mỗi phản ánh một dòng và phản ánh mới nhất ở đầu. Trong **Rà soát**, hệ thống đưa mục ưu tiên 01–02, cụm có bằng chứng, bản gửi lại và mục cần xác minh lên trước. Mở cụm để xem các đoạn nguồn trước khi gom vào hồ sơ. Ở **Hộp thư → Dạng bảng**, chọn tối đa 20 phản ánh chưa chốt rồi bấm **Phân tích**. Lối tắt **AI Analysis** mở danh sách kết quả đã lưu. Dưới mỗi kết quả, **Lịch sử đối chiếu** hiển thị phản ánh trùng và kết luận từ hồ sơ trước. Mục **Intake Analytics** hiển thị xu hướng tiếp nhận và nguồn phản ánh.
 
 FraudBridge lưu phản ánh và cấp mã tra cứu trước khi đọc lời kể và ảnh ở nền. **Phân tích** hiển thị trạng thái hoặc kết quả trích số điện thoại, số tài khoản và đường dẫn. Định danh đọc từ ảnh chờ nhân viên mở ảnh gốc và xác nhận.
 
@@ -29,16 +29,16 @@ Một hồ sơ có thể gom nhiều phản ánh. Mỗi định danh truy đư�
 
 ![Lưu đồ FraudBridge từ tiếp nhận phản ánh, bổ sung ảnh và đối chiếu bằng chứng đến chốt hồ sơ](docs/FraudBridge-Core-Workflow.png)
 
-1. **Tiếp nhận.** Khách dùng cổng của Linh để gửi phản ánh và lấy mã tra cứu. API lưu lời kể, thông tin giao dịch và ảnh chung với Report Hub của Đức. Khi Report Hub đang mở, nút **Mở phản ánh** xuất hiện cho lượt gửi mới.
+1. **Tiếp nhận.** Khách dùng cổng của Linh để gửi phản ánh và lấy mã tra cứu. API lưu lời kể, thông tin giao dịch và ảnh. **Hộp thư** cập nhật danh sách để phản ánh mới xuất hiện trực tiếp.
 2. **Phân tích.** Hàng đợi SQLite điều phối từng phản ánh. Gemini Flash-Lite đọc lời kể, OCR đọc ảnh, backend kiểm tra đoạn trích và lưu về phản ánh gốc.
 3. **Đối chiếu.** SQLite v5 dò bản gửi trùng và định danh có nguồn. Embedding của Hiếu gợi ý thủ đoạn tương đồng để nhân viên xác minh. Nhân viên duyệt hồ sơ, ghi kết luận và xuất Excel.
 4. **Hỏi theo hồ sơ.** Copilot dùng Gemini Hydrogen để chọn đoạn nguồn đã lưu trong hồ sơ, rồi hiển thị bằng chứng để nhân viên mở lại.
 
-**Phản ánh riêng.** Trong AI Analysis, bấm **Chốt phản ánh**, chọn kết luận, ghi nội dung xử lý rồi xác nhận. Hệ thống tự lưu hồ sơ và chuyển phản ánh sang **Đã xử lý**. Các thao tác nhận xử lý hoặc yêu cầu ảnh nằm trong **Thao tác khác**. Với phản ánh đã vào hồ sơ chung, dùng **Mở hồ sơ** để chốt theo vụ việc.
+**Chốt phản ánh.** Trong AI Analysis, dùng **Chốt phản ánh** cho phản ánh riêng, hoặc mở **Case Workspace** để chốt cả hồ sơ. Mục **Gửi phản hồi cho khách** cho phép soạn riêng lời nhắn xuất hiện trên trang tra cứu. Nội dung xử lý nội bộ nằm trong hồ sơ của đội ngũ.
 
 ## Chạy web demo
 
-Mở PowerShell ở thư mục `Test_Phase`. Lần đầu dùng Node.js 22.12+ và Python 3.12 64-bit để chuẩn bị cả hai giao diện.
+Mở PowerShell ở thư mục repo. Lần đầu dùng Node.js 22.12+ và Python 3.12 64-bit để chuẩn bị cổng người dùng.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -48,6 +48,15 @@ npm.cmd ci
 npm.cmd run build:customer
 ```
 
+Chạy cổng người dùng của Linh và Report Hub của Đức bằng cùng máy chủ local.
+
+```powershell
+$env:FB_DEMO_DATA_DIR = 'data/live-intake'
+$env:FB_DEMO_SEED = '0'
+$env:FB_AI_PROVIDER = 'local'
+.\.venv\Scripts\python.exe -m backend.demo --port 8013
+```
+
 Để bật Gemini, sao chép `.env.example` thành `.env` nếu chưa có, rồi điền khóa riêng vào `GEMINI_API_KEY`. File `.env` được Git bỏ qua. Mỗi máy dùng khóa riêng khi thử local. Khi chạy trên máy chủ, đặt khóa trong biến môi trường của host. [Tạo khóa ở Google AI Studio](https://aistudio.google.com/apikey)
 
 ```powershell
@@ -55,23 +64,37 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 Remove-Item Env:FB_AI_PROVIDER -ErrorAction SilentlyContinue
 .\.venv\Scripts\python.exe -m backend.demo --check-gemini
-.\.venv\Scripts\python.exe -m backend.demo
+.\.venv\Scripts\python.exe -m backend.demo --port 8013
 ```
 
 Sau khi chạy backend, mở hai tab để thử:
 
-| Giao diện | Địa chỉ mặc định |
+| Giao diện | Địa chỉ local |
 | --- | --- |
-| Người dùng | [Gửi và tra cứu phản ánh](http://127.0.0.1:8001/customer/) |
-| Vận hành | [Report Hub](http://127.0.0.1:8001/) |
+| Người dùng của Linh | [Gửi và tra cứu phản ánh](http://127.0.0.1:8013/customer/) |
+| Vận hành của Đức | [Report Hub](http://127.0.0.1:8013/) |
 
-Gửi một phản ánh từ cổng người dùng. Ở Report Hub, bấm **Mở phản ánh** trong thông báo mới. Sau khi đội ngũ yêu cầu ảnh hoặc chốt hồ sơ, dùng mã tra cứu trên cổng người dùng để thấy trạng thái và yêu cầu bổ sung. Hai giao diện dùng cùng một FastAPI và một SQLite.
+Gửi phản ánh từ cổng người dùng rồi mở dòng mới trong **Hộp thư**. Dùng mã tra cứu để xem yêu cầu ảnh, tiến độ và lời nhắn mà đội ngũ gửi khi chốt. Hai giao diện dùng cùng một FastAPI và một SQLite.
 
 Nếu để trống khóa, bỏ qua `--check-gemini` để chạy local với OCR Tesseract và E5. `/health` cho biết provider đã cấu hình. Lệnh `--check-gemini` gửi dữ liệu giả lập để kiểm tra quyền sử dụng cả ba model.
 
 Gemini nhận văn bản đã che các định danh nhận dạng được theo mẫu. Dùng dữ liệu giả lập khi kiểm thử cloud. Ảnh được đọc trên máy. Chỉ bật `FB_GEMINI_SEND_IMAGES=1` khi được phép gửi ảnh đến provider. Khi Hydrogen hết thời gian hoặc gặp lỗi dịch vụ, Copilot thử Flash-Lite. Backend dùng xử lý local khi Gemini không trả được kết quả.
 
 Demo dùng dữ liệu ở `data/web-demo/`. SQLite tự nâng lên v5 khi khởi động. Có thể nạp thêm 12 phản ánh mẫu vào database riêng bằng `python -m scripts.seed_mock_data --data-dir data/ai-demo`.
+
+### Thử vận hành với 50 phản ánh
+
+Chạy từ thư mục repo sau khi cài phụ thuộc.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.seed_operator_demo
+$env:FB_DEMO_DATA_DIR = 'data/operator-demo-50'
+$env:FB_DEMO_SEED = '0'
+$env:FB_AI_PROVIDER = 'local'
+.\.venv\Scripts\python.exe -m backend.demo --port 8012
+```
+
+Bộ mẫu gồm phản ánh độc lập, cụm số gọi, đường dẫn và tài khoản có bằng chứng, bản gửi lại và phản ánh có cùng số nhưng được ghi là tổng đài. Tên, số điện thoại và thời điểm sự việc nằm trong nội dung khai báo mẫu. Các thao tác được lưu trong cơ sở dữ liệu demo riêng. Chạy lại lệnh nạp giữ nguyên các phản ánh đã có và kết quả đã chốt. [Mở Report Hub mẫu](http://127.0.0.1:8012/)
 
 <details>
 <summary>Chạy API và kiểm thử</summary>

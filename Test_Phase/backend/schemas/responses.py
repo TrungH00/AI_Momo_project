@@ -19,6 +19,17 @@ class Submitted(Tracking):
     id: Identifier
 
 
+class CustomerResponse(BaseModel):
+    message: str
+    updated_at: str
+
+
+class TrackingResult(Submitted):
+    received_at: str
+    evaluation_started_at: str | None
+    response: CustomerResponse | None
+
+
 class AttachmentView(BaseModel):
     id: Identifier
     media_type: Literal["image/jpeg", "image/png", "image/webp"]
@@ -89,6 +100,23 @@ class ReportDetail(ReportSummary):
     analysis_state: Literal["queued", "running", "done", "failed"] | None = None
 
 
+class HistoryReference(BaseModel):
+    id: Identifier
+    source_ref: str | None
+    created_at: str
+    case_id: Identifier | None
+    outcome: CaseOutcome | None
+
+
+class ReportHistoryItem(BaseModel):
+    kind: Literal["phone", "bank_account", "url", "transaction", "email"]
+    value: str
+    issuer: str
+    count: int
+    outcomes: list[CaseOutcome]
+    references: list[HistoryReference]
+
+
 class AnalysisJob(BaseModel):
     state: Literal["queued", "running", "done", "failed"] | None
 
@@ -145,7 +173,18 @@ class WorkItem(BaseModel):
     report_count: int
     indicator: QueueIndicator | None
     needs_review: bool
+    possible_duplicate: bool
     members: list[QueueMember]
+
+
+class WorkQueueSummary(BaseModel):
+    reports: int
+    items: int
+    focus: int
+    priority: int
+    linked: int
+    duplicates: int
+    pending: int
 
 
 class WorkQueuePage(BaseModel):
@@ -154,6 +193,7 @@ class WorkQueuePage(BaseModel):
     limit: int
     offset: int
     pending_analysis: bool
+    summary: WorkQueueSummary
 
 
 class ReportPage(BaseModel):

@@ -17,7 +17,10 @@ from backend.demo_data import seed_demo
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
+WORKSPACE_ASSETS = ROOT / "assets"
 CUSTOMER_WEB = ROOT / "customer-portal" / "dist"
+LINH_OPERATOR_WEB = ROOT / "operator-dist"
+WORKSPACE_ENTRY_POINTS = frozenset({"/", "/index.html", "/app.js", "/views.js", "/styles.css"})
 VIETNAM = timezone(timedelta(hours=7))
 DEMO_ACTOR = "momo_demo"
 
@@ -37,14 +40,18 @@ def create_demo():
     ))
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.dependency_overrides[staff_actor] = local_staff
-    seed_demo(app.state.database, app.state.storage)
+    if os.environ.get("FB_DEMO_SEED", "1") == "1":
+        seed_demo(app.state.database, app.state.storage)
 
     @app.middleware("http")
     async def local_origin(request: Request, call_next):
         origin = request.headers.get("origin")
         if request.url.path.startswith("/api/") and origin and origin != f"{request.url.scheme}://{request.url.netloc}":
             return JSONResponse({"detail": "Open FraudBridge to submit this request."}, status_code=403)
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path in WORKSPACE_ENTRY_POINTS:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     @app.get("/api/workspace/customer-intake", dependencies=[Depends(local_staff)])
     def customer_intake():
@@ -88,6 +95,14 @@ def create_demo():
         def customer_not_built():
             raise HTTPException(503, "Chạy npm ci và npm run build:customer rồi khởi động lại web.")
 
+    if (LINH_OPERATOR_WEB / "index.html").is_file():
+        app.mount("/operator", StaticFiles(directory=LINH_OPERATOR_WEB, html=True), name="linh-operator")
+    else:
+        @app.get("/operator/", include_in_schema=False)
+        def operator_not_built():
+            raise HTTPException(503, "Chạy npm.cmd run build:operator rồi khởi động lại web.")
+
+    app.mount("/workspace-assets", StaticFiles(directory=WORKSPACE_ASSETS), name="workspace-assets")
     app.mount("/", StaticFiles(directory=WEB, html=True), name="workspace")
     return app
 

@@ -9,6 +9,7 @@ EntityKind = Literal["phone", "bank_account", "url"]
 EntityRole = Literal["suspect", "victim", "hotline", "unknown"]
 CaseOutcome = Literal["confirmed_fraud", "no_fraud", "inconclusive"]
 Priority = Literal["01", "02", "03"]
+WorkQueueScope = Literal["all", "focus", "priority", "linked", "duplicates"]
 Identifier = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 Amount = Annotated[int, Field(ge=0, le=10**15)]
@@ -105,6 +106,7 @@ class SplitWorkItem(InputModel):
 class CloseCase(InputModel):
     outcome: CaseOutcome
     resolution: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    customer_response: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None = None
     blacklist_entity_ids: list[Identifier] = Field(default_factory=list, max_length=60)
 
     @model_validator(mode="after")
