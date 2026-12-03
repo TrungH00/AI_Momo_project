@@ -847,24 +847,28 @@ function openResolution(kind, item, eligible) {
       <option value="inconclusive">Chưa đủ căn cứ</option><option value="no_fraud">Không phát hiện gian lận</option>
       <option value="confirmed_fraud">Xác nhận gian lận</option></select></label>
     <label class="field">Nội dung xử lý nội bộ<textarea name="resolution" required maxlength="2000"></textarea></label>
-    <details>
-      <summary>Gửi phản hồi cho khách</summary>
-      <label class="field">${single ? "Lời nhắn hiển thị khi tra cứu" : "Lời nhắn chung cho khách trong hồ sơ"}
-        <textarea name="customer_response" maxlength="2000"></textarea></label>
-    </details>
+    <label class="field">${single ? "Phản hồi gửi khách hàng (hiển thị khi tra cứu)" : "Phản hồi chung gửi khách hàng trong hồ sơ"}
+      <textarea name="customer_response" required maxlength="2000"
+        placeholder="Nhập kết quả xử lý gửi đến khách hàng..."></textarea></label>
     ${eligible.length ? `<fieldset class="choice-list" id="blacklist-choices" hidden disabled>
       <legend>Thêm vào danh sách theo dõi</legend>${eligible.map(({ id, value, issuer }) =>
         `<label class="check-choice"><input type="checkbox" name="blacklist_entity_ids" value="${esc(id)}">
           <span>${esc(value)}${issuer ? ` · ${esc(issuer)}` : ""}</span></label>`).join("")}</fieldset>` : ""}
-    ${formActions(single ? "Xác nhận chốt" : title)}
+    ${formActions(single ? "Gửi kết quả & Chốt" : "Gửi kết quả & Chốt hồ sơ")}
   </form>`);
 }
 
 async function saveResolution(url, data, message) {
+  const resolution = data.get("resolution").trim();
+  const customer_response = data.get("customer_response").trim();
+  if (!resolution || !customer_response) {
+    throw new Error("Vui lòng nhập đầy đủ nội dung xử lý nội bộ và phản hồi gửi khách hàng.");
+  }
   await api(url, {
     method: "POST", json: {
-      outcome: data.get("outcome"), resolution: data.get("resolution").trim(),
-      customer_response: data.get("customer_response").trim() || undefined,
+      outcome: data.get("outcome"),
+      resolution,
+      customer_response,
       blacklist_entity_ids: data.getAll("blacklist_entity_ids"),
     },
   });
@@ -1204,8 +1208,8 @@ const forms = {
     showToast("Đã gom các phản ánh vào hồ sơ.");
     location.hash = `cases/${item.id}`;
   },
-  "close-case": (data, id) => saveResolution(`${caseUrl(id)}/close`, data, "Đã chốt hồ sơ."),
-  "close-report": (data, id) => saveResolution(`${reportUrl(id)}/close`, data, "Đã chốt phản ánh."),
+  "close-case": (data, id) => saveResolution(`${caseUrl(id)}/close`, data, "Đã gửi kết quả và chốt hồ sơ."),
+  "close-report": (data, id) => saveResolution(`${reportUrl(id)}/close`, data, "Đã gửi kết quả và chốt phản ánh."),
   "ask-case": async (data, id) => {
     const answer = document.querySelector("#case-answer");
     answer.hidden = false;
@@ -1302,4 +1306,20 @@ window.addEventListener("scroll", () => {
   if (hubPopover.matches(":popover-open")) positionHubPopover();
 }, { passive: true });
 window.addEventListener("hashchange", () => renderPage());
+
+document.addEventListener("invalid", (event) => {
+  const field = event.target;
+  if (field.validity?.valueMissing) {
+    field.setCustomValidity("Vui lòng không bỏ trống nội dung này");
+  }
+}, true);
+
+document.addEventListener("input", (event) => {
+  event.target.setCustomValidity?.("");
+});
+
+document.addEventListener("change", (event) => {
+  event.target.setCustomValidity?.("");
+});
+
 renderPage();

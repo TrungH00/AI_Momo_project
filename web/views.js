@@ -426,7 +426,7 @@ function hubSections(active) {
   const items = [
     ["reports", "#reports", "Hộp thư", "inbox"],
     ["work", "#reports/review", "Rà soát", "links"],
-    ["analytics", "#reports/analytics", "Intake Analytics", "chart"],
+    ["analytics", "#reports/analytics", "Phân tích dữ liệu đầu vào", "chart"],
   ];
   return `<nav class="hub-sections" aria-label="Mục Report Hub">${items.map(([key, href, label, graphic]) =>
     `<a href="${href}" ${key === active ? 'aria-current="page"' : ""}>${icon(graphic)}${label}</a>`).join("")}</nav>`;
@@ -936,7 +936,7 @@ export function caseDetail(item, comparison) {
         <summary>Nhật ký xử lý</summary>
         <div class="panel-body"><ol class="timeline">${[...item.audit].reverse().slice(0, 7).map((event) => `<li>
           ${esc(auditLabels[event.action] || event.action)}<small>${esc(date(event.created_at))}
-            · ${event.actor === "demo_seed" ? "Dữ liệu mẫu" : event.actor === "customer" ? "Khách hàng" : "Đội ngũ MoMo"}</small>
+            · ${event.actor === "demo_seed" ? "Dữ liệu mẫu" : event.actor === "customer" ? "Khách hàng" : "Đội ngũ FinTech"}</small>
           </li>`).join("")}</ol></div>
       </details>
     </div>`;
